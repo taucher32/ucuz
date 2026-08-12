@@ -1,0 +1,393 @@
+UCUZ PROJESI INCELEME NOTLARI
+Ilk yazim: 2026-03-31
+Son guncelleme: 2026-08-12
+
+1. PROJENIN GENEL AMACI
+- Bu proje, Migros Yemek, Trendyol Go, Getir Yemek ve Yemeksepeti kaynaklarindan
+  yemek/urun arayip fiyat karsilastirmasi yapan bir sistem.
+- Sistem 3 ana katmandan olusuyor:
+  1. Python cekirdek arama ve provider katmani
+  2. FastAPI ile sunulan mobil/backend API katmani
+  3. Flutter ile yazilmis mobil/desktop istemci
+
+2. KULLANILAN ANA TEKNOLOJILER VE KUTUPHANELER
+
+Python tarafi:
+- requests: HTTP istekleri icin ana kutuphane
+- urllib3 Retry + requests.adapters.HTTPAdapter: retry/backoff destekli dayanikli HTTP oturumu
+- fastapi: API katmani
+- uvicorn: FastAPI sunucusu
+- pydantic: request/response model dogrulamasi (fastapi ile gelir)
+- starlette.concurrency.run_in_threadpool: bloklayan scraping islerini threadpool icinde calistirma
+- supabase: Supabase veritabani istemcisi
+- playwright + playwright-stealth: sadece Yemeksepeti provider'i icin, lazy import
+- concurrent.futures.ThreadPoolExecutor: provider bazli ve menu bazli paralel arama
+- pathlib, logging, argparse, time, os, re, unicodedata: standart kutuphaneler
+
+Not (2026-08-12 guncellemesi):
+- requirements.txt eskiden hic import edilmeyen 8 paket iceriyordu
+  (selenium, undetected-chromedriver, PyQt5, aiohttp, beautifulsoup4,
+  python-dotenv, pytest, pytest-asyncio). Bunlar ana projeden kopyalanirken
+  temizlenmemisti; silindiler.
+- Kodda kullanildigi halde listede olmayan playwright-stealth eklendi.
+- Aktif omurga: requests + FastAPI + Supabase + ThreadPoolExecutor.
+  Playwright yalnizca Yemeksepeti yolunda devreye giriyor ve kurulu degilse
+  o provider zarif sekilde devre disi kaliyor (sistem cokmez).
+
+Flutter tarafi:
+- flutter
+- http
+- flutter_bloc
+- equatable
+- cached_network_image
+- supabase_flutter
+
+3. KLASOR YAPISI VE GOREVLER
+
+Kok dosyalar:
+- .gitignore
+  2026-08-12'de eklendi. .venv, __pycache__, build/, .dart_tool/, search_logs/,
+  *.log ve .env kapsaniyor. Bunlar olmadan git init edilirse yaklasik 965 MB
+  uretilebilir cikti repoya girer.
+
+- config.py
+  Projenin merkezi ayar dosyasi. Sehir koordinatlari, alias map, cache/log
+  dizinleri, default HTTP header, timeout ve retry ayarlari burada.
+  PROJECT_ROOT = Path(__file__).parent olmasi sayesinde klasor tasinabilir.
+
+- utils.py
+  Ortak yardimci fonksiyonlar:
+  - logger kurulumu (setup_logger)
+  - JSON tabanli disk cache
+  - requests session olusturma
+  - retry destekli request_json()
+  - sehir normalize/alias cozumu
+  - arama loglarini search_logs/ altina yazma
+
+- yemek2.py
+  CLI ve cekirdek arama orkestrasyon dosyasi.
+  - provider'lari toplar
+  - sehir secimini yapar
+  - platformlari paralel calistirir
+  - fiyat normalize eder
+  - sonucu siralar ve birlestirir
+  - opsiyonel JSON log yazar
+  PLATFORM_TIMEOUT_SECONDS sozlugu hem timeout kaynagi hem de desteklenen
+  platform listesinin tek dogru kaynagidir; /options bunu kullanir.
+
+providers/:
+- migros_provider.py
+- trendyol_provider.py
+- getir_provider.py
+- yemeksepeti_provider.py
+
+Bu provider yapisi projenin en tekrar kullanilabilir parcalarindan biri.
+Her provider:
+- kendi endpoint bilgilerini bilir
+- kendi veri formatini parse eder
+- sonucu ortak bir sonuc semasina cevirir
+- query eslesmesi, fiyat normalize etme, image cikarma, dedupe gibi islemleri yapar
+
+yemek_mobil/:
+- app.py: FastAPI endpointleri (/health, /options, /search)
+- service.py: SearchRequest alip cekirdek aramayi payload'a ceviren servis katmani
+- models.py: Pydantic modeller
+- supabase_client.py: Supabase yazma/okuma yardimcilari
+- supabase_schema.sql: veritabani semasi
+
+yemek_mobil_flutter/:
+- lib/main.dart: uygulama girisi ve ekran
+- lib/api.dart: backend ile HTTP iletisim
+- lib/backend_service.dart: masaustunde backend'i otomatik baslatma
+- lib/bloc/: durum yonetimi
+- lib/models.dart: API sonuc modelleri
+- lib/supabase_service.dart: Supabase istemci ve populer fiyat cekme
+- lib/config.dart: dart-define tabanli config
+
+4. KULLANILAN YAPI VE MIMARI KARARLAR
+
+4.1 Provider tabanli modul yapisi
+- Her platform icin ayri provider modulu var.
+- Bu sayede yeni bir platform eklemek kolay:
+  - yeni provider dosyasi yaz
+  - ortak sonuc formatina cevir
+  - ana orkestrasyona ekle
+- DIKKAT: kolay eklenebilirlik ayni zamanda risk. Yeni provider 'price_unit'
+  koymayi unutursa fiyatlar sessizce bozulabiliyordu; bkz. 11. bolum.
+
+4.2 Ortak sonuc semasi
+- Farkli kaynaklardan gelen veriler ortak alanlara normalize edilmis:
+  - site
+  - store_title
+  - store_id
+  - product_name
+  - product_id
+  - category
+  - price
+  - discounted
+  - currency
+  - price_unit
+  - in_stock
+  - image_url
+  - source_type
+
+Bu karar benzer proje yaparken cok kritik.
+Farkli API'leri once ortak bir veri kontratina cevirmek tum sistemi kolaylastiriyor.
+
+4.3 Servis/orkestrasyon katmani
+- Provider'lar sadece veri cekme ve parse isini yapiyor.
+- Yemek2/service katmani ise:
+  - hangi provider calisacak
+  - hangi sehir ID'si kullanilacak
+  - sonuclar nasil birlestirilecek
+  - nasil siralanacak
+  - hangi warning donulecek
+kararlarini veriyor.
+
+4.4 API katmani ile cekirdegi ayirma
+- Mevcut scraping/business logic FastAPI icine gomulmemis.
+- FastAPI sadece request alip build_payload() cagiriyor.
+- Bu sayede ayni cekirdek mantik:
+  - CLI
+  - API
+  - mobil uygulama
+icin tekrar kullanilabiliyor.
+
+4.5 BLoC ile Flutter durum yonetimi
+- Flutter istemci tarafinda SearchBloc kullanilmis.
+- Event -> State akisi var.
+- Bu yapi, arama, hata, backend durumu ve populer fiyatlar gibi UI durumlarini
+  temiz yonetmek icin uygun.
+
+4.6 Opsiyonel Supabase entegrasyonu
+- Backend, arama gecmisini ve populer fiyatlari Supabase'e yazabiliyor.
+- Flutter istemci de Supabase'ten populer fiyatlari okuyabiliyor.
+- Supabase bagli degilse sistem tamamen bozulmuyor; entegrasyon opsiyonel tutulmus.
+- Backend SUPABASE_SERVICE_ROLE_KEY, istemci SUPABASE_ANON_KEY kullaniyor.
+  Bu ayrim dogru; service role anahtari istemciye sizmiyor.
+
+4.7 Disk cache ve JSON loglama
+- Sehir listeleri ve benzeri veriler dosya tabanli cache ile tutuluyor.
+- Aramalar istenirse JSON olarak search_logs/ altina yaziliyor.
+- log_json varsayilan olarak False; Flutter istemci de sabit false gonderiyor.
+  Yani bu yol yalnizca elle debug icin aciliyor.
+- UYARI: search_logs icin rotasyon/temizlik yok. Surekli acik birakilirsa
+  sorgu basina yaklasik 240 KB birikir.
+
+4.8 Paralel arama yapisi
+- Platformlar ayni anda aranabiliyor.
+- Migros tarafinda magaza menuleri de paralel cekilebiliyor.
+- Timeout ve retry stratejileri tanimlanmis (PLATFORM_TIMEOUT_SECONDS).
+- Yavas veya sorunlu platform oldugunda tum sistemin tamamen cokmesini
+  azaltan korumalar var.
+
+5. VERI AKISI
+
+Temel akis:
+- Kullanici Flutter veya CLI'dan query + city girer
+- FastAPI /search veya CLI search_with_args() cagrilir
+- Sehir bilgisi normalize edilir
+- Her provider icin gerekli city/coord bilgisi hazirlanir
+- Provider'lar platformdan veri ceker
+- Sonuclar ortak formata normalize edilir
+- Fiyatlar major/minor unit farkina gore duzeltilir
+- Sonuclar siralanir ve tek payload icinde donulur
+- Istenirse:
+  - search_logs klasorune yazilir
+  - Supabase search_history tablosuna yazilir
+  - popular_prices tablosu upsert edilir
+
+6. PLATFORM OZEL YAKLASIMLAR
+
+Migros:
+- Sehir listesi cekiliyor, hata olursa fallback city list kullaniliyor.
+- Once magaza listesi aliniyor, sonra her magazanin menu detayi cekiliyor.
+- Query eslesmesinde daha gevsek OR mantigi kullaniliyor.
+- Menu bazli detay scraping var.
+- price_unit: 'major'
+
+Trendyol:
+- Sehir/koordinat tabanli arama yapiliyor.
+- Birden fazla arama noktasi kullanilabiliyor.
+- Menu urunu varsa menu_item sonucu donuyor.
+- Menu gelmezse restoran/kitchen fallback mantigi var.
+- price_unit: 'major'
+
+Getir:
+- Koordinata gore restoran listesi cekiliyor.
+- Sonra her restoranin detay endpoint'i okunuyor.
+- Urunler kategoriler icinden parse ediliyor.
+- Query eslesmesinde AND mantigi var (Migros'un aksine; Trendyol da AND).
+- price_unit: 'minor' (kurus) - tek minor kullanan platform, normalize akisi
+  bu yuzden belirgin.
+
+Yemeksepeti (2026-07'de eklendi, digerlerinden en farkli olani):
+- Tek requests tabanli akis degil; iki asamali calisiyor.
+- 1. asama: sitemap XML'leri cekilip /restaurant/<kod>/<slug> ciftleri
+  regex ile ayikliyor. Sehre yakin URL havuzu olusturmak icin semt/ilce
+  adlariyla slug eslestirmesi yapiliyor.
+- 2. asama: tr.fd-api.com/api/v5/vendors uzerinden menu detaylari batch
+  halinde (400'luk) cekiliyor.
+- Vendor sonuclari 2 saat (7200 sn) bellekte cache'leniyor; ikinci arama
+  sitemap'i yeniden cekmiyor.
+- Playwright yalnizca gerektiginde ve lazy import ile devreye giriyor;
+  kurulu degilse uyari basip devam ediyor, sistem cokmuyor.
+- playwright-stealth kullaniliyor.
+- price_unit: 'major'
+- En yuksek timeout bu platformda (150 sn), cunku is akisi en agir olani.
+
+7. BENZER PROJE YAPARKEN TEKRAR KULLANILMASI GEREKEN DESENLER
+
+Mutlaka korunmasi tavsiye edilenler:
+- Provider bazli modul ayirimi
+- Ortak sonuc semasi
+- request_json + shared session + retry yapisi
+- Sehir normalize/alias/coord merkezilesmesi
+- Timeout ve retry korumalari
+- Paralel platform calistirma
+- Optional cache ve JSON loglama
+- API katmanini cekirdek is mantigindan ayirma
+- Desteklenen platform listesini tek yerden turetme (bkz. /options)
+- Mobil istemcide BLoC veya benzer state management kullanma
+- Opsiyonel veri kaliciligi icin Supabase gibi bir backend entegrasyonu
+
+8. GEREKSINIMLER
+
+Python/runtime gereksinimleri:
+- Python 3.12 (dogrulandi: 3.12.10)
+- pip
+- Sanal ortam kullanimi (.venv) tavsiye edilir
+
+Backend gereksinimleri:
+- pip install -r requirements.txt
+  (fastapi, uvicorn ve supabase artik bu dosyanin icinde; ayrica kurmaya gerek yok)
+- Yemeksepeti kullanilacaksa: playwright install chromium
+- Uvicorn ile yemek_mobil.app:app calisabilmeli
+
+Flutter gereksinimleri:
+- Flutter SDK
+- Dart SDK (pubspec: >=3.3.0 <4.0.0)
+- flutter pub get
+
+Opsiyonel ortam degiskenleri:
+- SUPABASE_URL
+- SUPABASE_SERVICE_ROLE_KEY veya SUPABASE_ANON_KEY
+- TRENDYOL_GUEST_TOKEN
+- TRENDYOL_TGO_PID
+- TRENDYOL_TGO_SID
+- GETIR_API_KEY (config'de tanimli ama mevcut akisda merkezi olarak kullanimi baskin degil)
+- LOG_LEVEL
+- HTTP_DEBUG
+
+Flutter dart-define gereksinimleri:
+- API_BASE_URL
+- LOG_HTTP
+- SUPABASE_URL
+- SUPABASE_ANON_KEY
+
+Veritabani gereksinimi:
+- Supabase/PostgreSQL kullanilacaksa yemek_mobil/supabase_schema.sql uygulanmali
+
+Guvenlik notu:
+- Kod icinde hardcoded anahtar yok; hepsi os.environ.get uzerinden okunuyor.
+
+9. BENZER BIR UYGULAMA ICIN ONERI TEKNIK SKELETON
+
+Benzer bir uygulama yaparken su iskelet dogrudan tekrar kullanilabilir:
+
+- core/
+  - config.py
+  - utils.py
+  - normalizers.py
+  - schemas.py
+
+- providers/
+  - platform_a_provider.py
+  - platform_b_provider.py
+  - platform_c_provider.py
+
+- services/
+  - search_service.py
+  - persistence_service.py
+
+- api/
+  - app.py
+  - models.py
+  - routes.py
+
+- mobile_or_web_client/
+  - api client
+  - state management
+  - model parser
+
+Bu projede zaten bunun calisan bir versiyonu bulunuyor.
+
+10. EN DEGERLI TEKRAR KULLANILABILIR PARCALAR
+- utils.py icindeki:
+  - create_session()
+  - get_session()
+  - request_json()
+  - get_cached()
+  - write_search_log()
+  - resolve_city_slug()
+
+- yemek2.py icindeki:
+  - _run_platform_searches()
+  - _normalize_result_prices()
+  - sort_results()
+  - find_trendyol_city_id()
+
+- provider dosyalarindaki:
+  - query normalize/eslesme
+  - image extraction
+  - dedupe
+  - fiyat normalize etme
+
+- yemek_mobil/service.py:
+  - API ile cekirdek mantik arasindaki ince servis katmani
+
+- Flutter tarafinda:
+  - SearchBloc
+  - ApiClient
+  - BackendService
+
+11. DIKKAT EDILMESI GEREKEN NOKTALAR
+- Scraping/API endpointleri zamanla degisebilir; provider katmanini izole
+  tutmak bu yuzden dogru karar.
+- Query matching kurallari platforma gore farkli tutulmus; hepsini tek kurala
+  zorlamak yerine platform farklarini kabul etmek daha saglikli.
+  Migros tek basina OR mantigi kullaniyor; Getir ve Trendyol AND kullaniyor.
+- Fiyat alanlari bazen TL, bazen kurus gelebiliyor; price_unit mantigi korunmali.
+  YENI PROVIDER YAZARKEN sonuca mutlaka 'price_unit': 'major' veya 'minor'
+  konmalidir. Konmazsa _normalize_price_value tahmine duser: 3000-200000
+  arasi tam sayilari 100'e boler. Ornegin 5000 TL'lik bir kayit 50 TL gorunur
+  ve siralamada "en ucuz" diye en uste cikar. 2026-08-12'de bu durum icin
+  uyari logu eklendi (site basina bir kez), ama en dogrusu alani doldurmaktir.
+- SYNONYMS listelerine Turkce yazim eklemek gereksizdir. _tokenize_query hem
+  sorguyu hem eslesme degerlerini _normalize_text ile ASCII'ye indiriyor.
+  'cigkofte' yazmak yeterli; 'cigkofte'nin Turkce yazimi olu kayit uretir.
+- Mobil uygulamanin backend'i otomatik baslatma mantigi sadece local/desktop
+  senaryosunda ise yarar.
+- Supabase entegrasyonu opsiyonel oldugu icin sistem bagimli degil; bu
+  esneklik korunmali.
+- Bu klasor bagimsizdir: PROJECT_ROOT kendi dizinini gosterir ve disariya
+  (yemek_programi vb.) hicbir referans yoktur. Dogrulandi.
+
+12. KISA SONUC
+- Bu proje sadece bir scraping scripti degil; tekrar kullanilabilir bir
+  "fiyat karsilastirma platform omurgasi".
+- En onemli kazanimi:
+  - provider tabanli modul mimarisi
+  - ortak veri kontrati
+  - dayanikli HTTP katmani
+  - paralel arama orkestrasyonu
+  - API + mobil istemci ayrimi
+- Benzer baska bir uygulama yaparken bu omurga buyuk oranda tekrar kullanilabilir.
+- 2026-08-12'de providers/common.py eklendi; daha once her provider dosyasinda
+  kopyalanan _normalize_text / _to_float / SYNONYMS / fiyat parse mantigi
+  tek yerde toplandi. Sorgu eslesmesindeki platform farklari silinmedi,
+  matches_query() parametreleriyle acik hale getirildi (bkz. 6. bolum).
+- tests/ altinda 55 birim test var (stdlib unittest, ek bagimlilik yok):
+      python -m unittest discover -s tests -t .
+  Scraping ve ag erisimi test edilmiyor; test edilen sey saf mantik
+  (normalize, fiyat, siralama, sorgu eslesmesi) ve API sozlesmesi.

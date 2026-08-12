@@ -1,0 +1,544 @@
+﻿# -*- coding: utf-8 -*-
+"""
+Yemek Arama Programi - Migros Yemek + Trendyol Go + Getir
+Tum platformlarda yemek arama ve fiyat karsilastirma
+Moduler versiyon
+"""
+
+import argparse
+import time
+import unicodedata
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeoutError
+
+from providers.migros_provider import (
+    get_city_list,
+    get_last_migros_status,
+    search_dish_in_city_migros,
+    search_dish_in_city_migros_parallel,
+)
+from providers.trendyol_provider import (
+    get_trendyol_cities,
+    search_dish_in_city_trendyol,
+)
+from providers.getir_provider import (
+    search_dish_in_city_getir,
+)
+from providers.yemeksepeti_provider import (
+    search_dish_in_city_yemeksepeti,
+)
+from config import CACHE_TTL
+from utils import get_cached as shared_get_cached, clear_cache as shared_clear_cache, resolve_city_slug, write_search_log, setup_logger
+
+logger = setup_logger(__name__)
+
+
+def get_cached(key, fetch_func, ttl=CACHE_TTL):
+    return shared_get_cached(key, fetch_func, ttl=ttl)
+
+
+def clear_cache():
+    removed_count = shared_clear_cache()
+    print(f'[OK] Önbellek temizlendi ({removed_count} dosya).')
+
+
+def normalize_text(value):
+    if value is None:
+        return ''
+    text = str(value).strip().lower()
+    text = unicodedata.normalize('NFKD', text)
+    text = ''.join(ch for ch in text if not unicodedata.combining(ch))
+    return text.replace('ı', 'i')
+
+
+def find_trendyol_city_id(trendyol_cities, city_input):
+    if not trendyol_cities:
+        return None
+
+    tgl_list = trendyol_cities if isinstance(trendyol_cities, list) else trendyol_cities.get('data', [])
+    if not tgl_list:
+        return None
+
+    text_input = str(resolve_city_slug(city_input) or '').strip()
+    if text_input.isdigit():
+        search_id = int(text_input)
+        for c in tgl_list:
+            city_id = c.get('id', c.get('cityId'))
+            if city_id == search_id:
+                return city_id
+
+    search_norm = normalize_text(text_input)
+    for c in tgl_list:
+        city_name = c.get('name', c.get('cityName', ''))
+        city_name_norm = normalize_text(city_name)
+        if search_norm and (search_norm in city_name_norm or city_name_norm in search_norm):
+            return c.get('id', c.get('cityId'))
+
+    return None
+
+
+def _search_trendyol_suppliers(trendyol_city_id, query, max_stores):
+    return search_dish_in_city_trendyol(1, trendyol_city_id, query, max_stores=max_stores)
+
+
+def _search_getir(city, query, max_stores):
+    return search_dish_in_city_getir(city, query, max_stores=max_stores)
+
+
+def _search_yemeksepeti(city, query, max_stores):
+    return search_dish_in_city_yemeksepeti(city, query, max_stores=max_stores)
+
+
+PLATFORM_TIMEOUT_SECONDS = {
+    'migros': 140,
+    'trendyol': 55,
+    'getir': 70,
+    'yemeksepeti': 150,
+}
+PLATFORM_RETRY_COUNT = 1
+
+
+def _run_job_with_timeout_retry(name, job_func, timeout_seconds, retries):
+    last_error = None
+    for attempt in range(retries + 1):
+        runner = ThreadPoolExecutor(max_workers=1)
+        future = runner.submit(job_func)
+        try:
+            return future.result(timeout=timeout_seconds)
+        except FuturesTimeoutError as e:
+            last_error = e
+            print(f"    [WARN] {name} deneme {attempt + 1}/{retries + 1} timeout ({timeout_seconds}s)")
+        except Exception as e:
+            last_error = e
+            print(f"    [WARN] {name} deneme {attempt + 1}/{retries + 1} hatasi: {e}")
+        finally:
+            runner.shutdown(wait=False, cancel_futures=True)
+        if attempt < retries:
+            time.sleep(0.4)
+
+    if last_error:
+        raise last_error
+    raise RuntimeError(f"{name} aramasi basarisiz")
+
+
+def _run_platform_searches(
+    query,
+    selected_platform,
+    migros_city_id=None,
+    trendyol_city_id=None,
+    getir_city=None,
+    yemeksepeti_city=None,
+    max_stores=500,
+    use_migros_parallel=False,
+):
+    jobs = []
+    if selected_platform in ('all', 'migros') and migros_city_id:
+        use_parallel_for_migros = use_migros_parallel or selected_platform == 'all'
+        if use_parallel_for_migros:
+            jobs.append(('migros', lambda: search_dish_in_city_migros_parallel(migros_city_id, query, max_stores=max_stores)))
+        else:
+            jobs.append(('migros', lambda: search_dish_in_city_migros(migros_city_id, query, max_stores=max_stores)))
+    if selected_platform in ('all', 'trendyol') and trendyol_city_id:
+        jobs.append(('trendyol', lambda: _search_trendyol_suppliers(trendyol_city_id, query, max_stores)))
+    if selected_platform in ('all', 'getir') and getir_city:
+        jobs.append(('getir', lambda: _search_getir(getir_city, query, max_stores)))
+    if selected_platform in ('all', 'yemeksepeti') and yemeksepeti_city:
+        _ys_city = yemeksepeti_city
+        jobs.append(('yemeksepeti', lambda: _search_yemeksepeti(_ys_city, query, max_stores)))
+    results = {'migros': [], 'trendyol': [], 'getir': [], 'yemeksepeti': [], 'errors': {}}
+    if not jobs:
+        return results
+
+    with ThreadPoolExecutor(max_workers=len(jobs)) as executor:
+        if selected_platform == 'all':
+            future_to_name = {
+                executor.submit(_run_job_with_timeout_retry, name, fn, PLATFORM_TIMEOUT_SECONDS.get(name, 60), PLATFORM_RETRY_COUNT): name
+                for name, fn in jobs
+            }
+        else:
+            future_to_name = {executor.submit(fn): name for name, fn in jobs}
+
+        for future in as_completed(future_to_name):
+            name = future_to_name[future]
+            try:
+                results[name] = future.result()
+            except Exception as e:
+                results['errors'][name] = str(e)
+                print(f"    [FAIL] {name} arama hatasi: {e}")
+
+    return results
+
+
+def _to_float_price(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _looks_like_integer(num):
+    return abs(num - round(num)) < 1e-6
+
+
+_PRICE_UNIT_WARNED = set()
+
+
+def _warn_missing_price_unit(site, value, guessed):
+    """price_unit set etmeyen provider'i site basina bir kez bildir."""
+    key = str(site or 'bilinmeyen')
+    if key in _PRICE_UNIT_WARNED:
+        return
+    _PRICE_UNIT_WARNED.add(key)
+    logger.warning(
+        "price_unit eksik (site=%s). Fiyat tahmin ediliyor: %s -> %s. "
+        "Provider sonucuna 'price_unit': 'major' veya 'minor' ekleyin.",
+        key, value, guessed,
+    )
+
+
+def _normalize_price_value(value, unit=None, site=None):
+    price = _to_float_price(value)
+    if price <= 0:
+        return 0.0
+
+    if unit == 'minor':
+        return price / 100.0
+    if unit == 'major':
+        return price
+
+    # Backward-compatible fallback for providers that do not set unit.
+    # Sessizce 100'e bolmek yanlis fiyati "en ucuz" gosterebilir; bu yuzden uyar.
+    if _looks_like_integer(price) and 3000 <= price <= 200000:
+        guessed = price / 100.0
+        _warn_missing_price_unit(site, price, guessed)
+        return guessed
+    _warn_missing_price_unit(site, price, price)
+    return price
+
+
+def _normalize_result_prices(results):
+    normalized = []
+    for r in results:
+        item = dict(r)
+        unit = item.get('price_unit')
+        site = item.get('site')
+        price = _normalize_price_value(item.get('price', 0), unit=unit, site=site)
+        discounted = _normalize_price_value(item.get('discounted', 0), unit=unit, site=site)
+        if discounted <= 0 or (price > 0 and discounted >= price):
+            discounted = 0.0
+        item['price'] = price
+        item['discounted'] = discounted
+        item['price_unit'] = 'major'
+        normalized.append(item)
+    return normalized
+
+
+def _get_effective_price(result):
+    unit = result.get('price_unit')
+    site = result.get('site')
+    discounted = _normalize_price_value(result.get('discounted', 0), unit=unit, site=site)
+    if discounted > 0:
+        return discounted
+    return _normalize_price_value(result.get('price', 0), unit=unit, site=site)
+
+
+def _has_visible_price(result):
+    return _get_effective_price(result) > 0
+
+
+def _format_price(value):
+    price = _to_float_price(value)
+    if price <= 0:
+        return 'N/A'
+    return f"{price:.1f}"
+
+
+def _unique_store_count(items):
+    seen = set()
+    for r in items:
+        store_id = r.get('store_id') or r.get('store_title')
+        if store_id:
+            seen.add(store_id)
+    return len(seen)
+
+
+def sort_results(results, sort_by='price'):
+    def get_price(r):
+        return _get_effective_price(r)
+
+    if sort_by == 'price':
+        return sorted(results, key=lambda r: (get_price(r) <= 0, get_price(r)))
+    if sort_by == 'price_desc':
+        return sorted(results, key=lambda r: (get_price(r) > 0, get_price(r)), reverse=True)
+    if sort_by == 'store':
+        return sorted(results, key=lambda r: r.get('store_title', ''))
+    if sort_by == 'name':
+        return sorted(results, key=lambda r: r.get('product_name', ''))
+    return results
+
+
+def search_with_args(args):
+    selected = args.platform
+    need_migros = selected in ('all', 'migros')
+    need_trendyol = selected in ('all', 'trendyol')
+    need_getir = selected in ('all', 'getir')
+    run_migros = need_migros
+    run_trendyol = need_trendyol
+    run_getir = need_getir
+
+    migros_cities = None
+    trendyol_cities = None
+
+    if need_migros:
+        migros_cities = get_city_list() if args.no_cache else get_cached('migros_cities', get_city_list)
+        if not migros_cities:
+            if selected == 'all':
+                print("UYARI: Migros sehir listesi alinamadi, Migros atlanacak.")
+                run_migros = False
+            else:
+                print("HATA: Migros sehir listesi alinamadi.")
+                return
+
+    if need_trendyol:
+        trendyol_cities = get_trendyol_cities() if args.no_cache else get_cached('trendyol_cities', get_trendyol_cities)
+        if not trendyol_cities:
+            if selected == 'all':
+                print("UYARI: Trendyol sehir listesi alinamadi, Trendyol atlanacak.")
+                run_trendyol = False
+            else:
+                print("HATA: Trendyol sehir listesi alinamadi.")
+                return
+
+    migros_city_id = None
+    migros_city_name = None
+    if run_migros:
+        if args.city.isdigit():
+            search_id = int(args.city)
+            for c in migros_cities:
+                if c.get('id') == search_id:
+                    migros_city_id = c['id']
+                    migros_city_name = c.get('name', '')
+                    break
+        else:
+            search_lower = normalize_text(args.city)
+            # exact match first
+            for c in migros_cities:
+                city_name = c.get('name', '')
+                if search_lower == normalize_text(city_name):
+                    migros_city_id = c['id']
+                    migros_city_name = city_name
+                    break
+            if not migros_city_id:
+                for c in migros_cities:
+                    city_name = c.get('name', '')
+                    if search_lower in normalize_text(city_name):
+                        migros_city_id = c['id']
+                        migros_city_name = city_name
+                        break
+
+        if not migros_city_id:
+            if selected == 'all':
+                print(f"UYARI: '{args.city}' sehri Migros'ta bulunamadi, Migros atlanacak.")
+                run_migros = False
+            else:
+                print(f"HATA: '{args.city}' sehri Migros'ta bulunamadi.")
+                return
+
+    trendyol_city_id = None
+    if run_trendyol:
+        search_name = migros_city_name if migros_city_name else args.city
+        trendyol_city_id = find_trendyol_city_id(trendyol_cities, search_name)
+        if not trendyol_city_id and selected == 'trendyol':
+            print(f"HATA: '{args.city}' sehri Trendyol'da bulunamadi.")
+            return
+        if not trendyol_city_id and selected == 'all':
+            print(f"UYARI: '{args.city}' sehri Trendyol'da bulunamadi, Trendyol atlanacak.")
+            run_trendyol = False
+
+    print(f"\n[*] '{args.query}' araniyor ({args.city})...\n")
+    print('[*] Platformlarda paralel araniyor...')
+
+    need_yemeksepeti = selected in ('all', 'yemeksepeti')
+
+    platform_results = _run_platform_searches(
+        query=args.query,
+        selected_platform=selected,
+        migros_city_id=migros_city_id if run_migros else None,
+        trendyol_city_id=trendyol_city_id if run_trendyol else None,
+        getir_city=args.city if run_getir else None,
+        yemeksepeti_city=args.city if need_yemeksepeti else None,
+        max_stores=args.max_stores,
+        use_migros_parallel=args.parallel,
+    )
+
+    migros_results = platform_results['migros']
+    trendyol_results = platform_results['trendyol']
+    getir_results = platform_results['getir']
+    yemeksepeti_results = platform_results['yemeksepeti']
+
+    migros_status = get_last_migros_status() if run_migros else {}
+    migros_failed = bool(platform_results.get('errors', {}).get('migros'))
+    migros_fetch_warning = bool(migros_status.get('had_fetch_error'))
+
+    if run_migros:
+        if len(migros_results) == 0 and (migros_failed or migros_fetch_warning):
+            print('    [WARN] Migros aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
+        else:
+            print(f"    [OK] Migros: {len(migros_results)} sonuc")
+    if run_trendyol:
+        print(f"    [OK] Trendyol: {len(trendyol_results)} sonuc")
+    if run_getir:
+        print(f"    [OK] Getir: {len(getir_results)} sonuc")
+    if need_yemeksepeti:
+        print(f"    [OK] Yemeksepeti: {len(yemeksepeti_results)} sonuc")
+
+    platform_groups = []
+    if run_migros:
+        platform_groups.append(('Migros Yemek', migros_results))
+    if run_trendyol:
+        platform_groups.append(('Trendyol Go', trendyol_results))
+    if run_getir:
+        platform_groups.append(('Getir Yemek', getir_results))
+    if need_yemeksepeti:
+        platform_groups.append(('Yemeksepeti', yemeksepeti_results))
+
+    prepared_groups = []
+    total_count = 0
+
+    for platform_name, raw_items in platform_groups:
+        items = _normalize_result_prices(raw_items)
+        if args.only_priced:
+            items = [x for x in items if _has_visible_price(x)]
+        items = sort_results(items, args.sort)
+        prepared_groups.append((platform_name, items))
+        total_count += len(items)
+
+    grouped = {"migros": [], "trendyol": [], "getir": [], "yemeksepeti": []}
+    prepared_map = {name: items for name, items in prepared_groups}
+    if run_migros:
+        grouped["migros"] = prepared_map.get('Migros Yemek', [])
+    if run_trendyol:
+        grouped["trendyol"] = prepared_map.get('Trendyol Go', [])
+    if run_getir:
+        grouped["getir"] = prepared_map.get('Getir Yemek', [])
+    if need_yemeksepeti:
+        grouped["yemeksepeti"] = prepared_map.get('Yemeksepeti', [])
+
+    all_rows = grouped["migros"] + grouped["trendyol"] + grouped["getir"] + grouped["yemeksepeti"]
+    counts = {
+        "migros": len(grouped["migros"]),
+        "trendyol": len(grouped["trendyol"]),
+        "getir": len(grouped["getir"]),
+        "yemeksepeti": len(grouped["yemeksepeti"]),
+        "total": len(all_rows),
+        "migros_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["migros"] if r.get('store_id') or r.get('store_title')}),
+        "trendyol_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["trendyol"] if r.get('store_id') or r.get('store_title')}),
+        "getir_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["getir"] if r.get('store_id') or r.get('store_title')}),
+        "yemeksepeti_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["yemeksepeti"] if r.get('store_id') or r.get('store_title')}),
+    }
+
+    payload = {"grouped": grouped, "all": all_rows, "counts": counts, "warn": ""}
+    if args.log_json:
+        meta = {
+            "source": "cli",
+            "query": args.query,
+            "city": args.city,
+            "platform": selected,
+            "sort_by": args.sort,
+            "max_stores": args.max_stores,
+            "only_priced": args.only_priced,
+            "migros_parallel": args.parallel,
+            "no_cache": args.no_cache,
+        }
+        write_search_log(meta, payload, platform_results)
+
+    if total_count == 0:
+        print('\nFIYATLI SONUC BULUNAMADI.' if args.only_priced else '\nHIC SONUC BULUNAMADI.')
+        return
+
+    print(f"\n{'=' * 80}")
+    print(f"TOPLAM {total_count} SONUC (siralama: {args.sort}, platform bazli)")
+    print(f"{'=' * 80}\n")
+
+    for platform_name, items in prepared_groups:
+        print(f"--- {platform_name} ({len(items)} sonuc, { _unique_store_count(items) } magaza) ---")
+        if not items:
+            print('Sonuc yok.')
+            print()
+            continue
+
+        for r in items:
+            site = r.get('site', platform_name)
+            store = r.get('store_title', '')
+            product = r.get('product_name', '')
+            price = _normalize_price_value(r.get('price', 0))
+            discounted = _normalize_price_value(r.get('discounted', 0))
+            price_str = _format_price(price)
+            price_label = f"{price_str} TL" if price_str != 'N/A' else 'N/A'
+
+            if discounted > 0 and discounted != price:
+                disc_str = _format_price(discounted)
+                disc_label = f"{disc_str} TL" if disc_str != 'N/A' else 'N/A'
+                print(f"{site:15} | {store:25} | {product:30} | {price_label} -> {disc_label}")
+            else:
+                print(f"{site:15} | {store:25} | {product:30} | {price_label}")
+        print()
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description='Yemek Arama Programi - Migros + Trendyol + Getir (Moduler)',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog='''
+Ornekler:
+  python yemek2.py -q lahmacun -c istanbul
+  python yemek2.py -q burger -c ankara --sort price
+  python yemek2.py -q pizza -c izmir --parallel -m 100
+  python yemek2.py -q burger -c istanbul --platform migros
+  python yemek2.py -q pizza -c ankara --platform trendyol
+  python yemek2.py -q burger -c istanbul --platform getir
+  python yemek2.py --clear-cache
+  python yemek2.py --help
+        '''
+    )
+
+    parser.add_argument('-q', '--query', type=str, help='Aranacak yemek adi')
+    parser.add_argument('-c', '--city', type=str, help='Sehir adi')
+    parser.add_argument('-s', '--sort', type=str, default='price', choices=['price', 'price_desc', 'store', 'name'])
+    parser.add_argument('-m', '--max-stores', type=int, default=500, help='Taranacak max magaza sayisi (500 onerilir)')
+    parser.add_argument('-p', '--parallel', action='store_true')
+    parser.add_argument('--no-cache', action='store_true')
+    parser.add_argument('--clear-cache', action='store_true')
+    parser.add_argument('--only-priced', action='store_true', help='Sadece fiyati bulunan sonuclari goster')
+    parser.add_argument('--log-json', action='store_true', help='Her aramayi JSON olarak kaydet')
+    parser.add_argument(
+        '--platform',
+        type=str,
+        default='all',
+        choices=['all', 'migros', 'trendyol', 'getir', 'yemeksepeti'],
+        help='Arama yapilacak platform secimi'
+    )
+
+    args = parser.parse_args()
+
+    if args.clear_cache:
+        clear_cache()
+        return
+
+    print('=' * 60)
+    print('Yemek Arama - Migros + Trendyol + Getir (Moduler)')
+    print('=' * 60)
+
+    if not args.query:
+        args.query = input('Aranacak yemek adi: ').strip()
+    if not args.city:
+        args.city = input('Sehir adi: ').strip()
+
+    if not args.query or not args.city:
+        print('HATA: Yemek adi ve sehir adi bos birakilamaz.')
+        return
+
+    search_with_args(args)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,102 @@
+ucuz Projesi - Analiz ve Gidis Yolu
+Son guncelleme: 2026-08-12
+
+Proje iki ana parcadan olusuyor:
+1. Python/FastAPI backend:
+- yemek_mobil
+- yemek2.py
+- providers
+2. Flutter mobil istemci:
+- yemek_mobil_flutter
+
+Uctan uca calisma akisi:
+1. Flutter acilir, once /health ile backend kontrol edilir.
+2. Backend yoksa desktop ortamda otomatik uvicorn yemek_mobil.app:app baslatma denenir.
+3. Arama istegi /search endpointine gider.
+4. service.py, yemek2.py icindeki ortak akisla Migros/Trendyol/Getir/Yemeksepeti
+   providerlarini paralel cagirir.
+5. Sonuclar normalize edilir, siralanir, istenirse search_logs altina yazilir.
+6. Supabase ayarliysa search_history ve popular_prices tablolarina yazim yapilir.
+
+Onerilen gidis yolu:
+1. Stabil calistirma
+- .venv ile pip install -r requirements.txt
+- Yemeksepeti kullanilacaksa ek olarak: playwright install chromium
+- uvicorn yemek_mobil.app:app --host 127.0.0.1 --port 8000
+
+2. API dogrulama
+- /health kontrolu
+- /options ile desteklenen platform listesini gor
+- ornek /search cagrisi (istanbul + lahmacun)
+
+3. Flutter baglantisi
+- flutter run --dart-define=API_BASE_URL=http://127.0.0.1:8000
+
+4. Gozlemlenebilirlik
+- backend icin HTTP_DEBUG=1
+- gerekirse log_json=true
+
+5. Iyilestirme sprinti
+
+TAMAMLANDI (2026-08-12):
+- [x] .gitignore kapsaminda build/log/cache ciktilarini netlestir
+      Kok .gitignore eklendi: .venv, __pycache__, build/, .dart_tool/,
+      search_logs/, *.log, .env. Git init edilirse ~965 MB uretilebilir
+      ciktinin repoya girmesi engellendi.
+- [x] config.py ve bazi metinlerde encoding bozukluklarini duzelt
+      service.py icindeki kullaniciya gorunen uyari metni ve utils.py
+      docstringi duzeltildi. Provider SYNONYMS listelerindeki bozuk
+      girdiler silindi (asagidaki nota bakin).
+- [x] /options endpointi Yemeksepetini listelemiyordu
+      Sabit liste yerine yemek2.PLATFORM_TIMEOUT_SECONDS anahtarlarindan
+      turetiliyor; yeni platform eklendiginde kendiliginden guncellenir.
+- [x] requirements.txt temizligi
+      Hic import edilmeyen 8 paket silindi (selenium, undetected-chromedriver,
+      PyQt5, aiohttp, beautifulsoup4, python-dotenv, pytest, pytest-asyncio).
+      Kodda kullanilan ama listede olmayan playwright-stealth eklendi.
+- [x] price_unit eksikligi sessizdi
+      yemek2._normalize_price_value artik uyari logluyor (site basina bir kez).
+
+- [x] provider ortak yardimci fonksiyonlarini tek modulde topla
+      providers/common.py eklendi: normalize_text, to_float, to_float_tr,
+      looks_like_integer, normalize_price_major, SYNONYMS, expand_token,
+      tokenize_query, matches_query.
+      Dort provider'daki kopyalar silindi; her biri artik yalnizca kendi
+      _matches_query sarmalayicisini tutuyor:
+        migros        matches_query(mode='or')
+        trendyol      matches_query(mode='and', min_token_len=3)
+        getir         matches_query(mode='and', min_token_len=3)
+        yemeksepeti   matches_query(mode='and', min_token_len=2, use_synonyms=False)
+      _extract_image_url bilincli olarak TASINMADI: her platformun JSON
+      sekli farkli, o kod tekrar degil adaptordur.
+      Iki davranis degisikligi olustu (ikisi de sadece daha fazla eslesme,
+      hicbir sonuc kaybi yok):
+        - Trendyol artik adana/kebap/kebabi esanlamlarini da goruyor
+          (migros ve getir'de zaten vardi, trendyol'da eksikti).
+        - Yemeksepeti artik sorgudaki - ve _ karakterlerini bosluga
+          ceviriyor ('cig-kofte' arayan sonuc bulabiliyor).
+
+- [x] tests altinda birim testler
+      tests/test_providers.py ve tests/test_core.py eklendi (55 test).
+      Stdlib unittest kullaniliyor; yeni bagimlilik yok. pytest kurulursa
+      ayni testler onunla da calisir.
+          python -m unittest discover -s tests -t .
+      Kapsam: normalize_text, to_float/to_float_tr, kurus heuristigi ve
+      sinirlari, SYNONYMS degismezleri, tokenize/matches_query eksenleri,
+      her provider'in sarmalayici ayari, indirim mantigi, sort_results,
+      resolve_city_slug, /health ve /options sozlesmesi.
+      Ag erisimi veya scraping test edilmiyor.
+
+ACIK:
+- (su an acik madde yok)
+      Not: pytest bilincli olarak requirements.txt disinda birakildi.
+      Test yazilmaya baslanirsa geri eklenmeli.
+
+Notlar:
+- SYNONYMS listelerindeki Turkce girdiler gereksizdir. _tokenize_query hem
+  sorguyu hem de eslesme degerlerini _normalize_text ile ASCII'ye indiriyor
+  (i->i, s->s, g->g, u->u, o->o, c->c). Bu yuzden listeye 'cigkofte' yazmak
+  yeterli; Turkce yazimi ayrica eklemek olu kayit uretir.
+- Fiyat normalize mantigi unit bilgisi yoksa tahmine dusuyor
+  (3000-200000 arasi tam sayi ise 100'e bolunuyor). Yeni provider yazarken
+  sonuca mutlaka 'price_unit': 'major' veya 'minor' konmalidir.

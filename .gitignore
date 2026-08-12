@@ -1,0 +1,26 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Runtime artefacts
+.cache/
+search_logs/
+*.log
+*.hprof
+
+# Build ciktilari - her seviyede eslesmeli.
+# Yola sabitlenmis desen (ornegin yemek_mobil_flutter/build/) android/app/build
+# gibi ic dizinleri kacirir; bu yuzden bilincli olarak sabitlenmemis.
+build/
+.gradle/
+.dart_tool/
+.cxx/
+*.apk
+*.aab
+
+# Editor - icindeki yollar bu makineye ozel (mutlak E:/ yollari)
+.vscode/
+
+# Secrets
+.env

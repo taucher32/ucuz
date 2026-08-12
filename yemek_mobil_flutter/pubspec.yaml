@@ -1,0 +1,26 @@
+name: yemek_mobil_flutter
+description: Minimal ucuz arayuz - FastAPI + Supabase
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  supabase_flutter: ^2.6.0
+  flutter_bloc: ^8.1.6
+  equatable: ^2.0.5
+  cached_network_image: ^3.3.1
+  url_launcher: ^6.3.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+

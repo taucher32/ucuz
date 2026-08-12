@@ -1,0 +1,172 @@
+"""yemek2 fiyat/siralama mantigi, utils sehir cozumu ve API sozlesmesi testleri.
+
+Calistirma (proje kokunden):
+    python -m unittest discover -s tests -t .
+"""
+
+import unittest
+
+import yemek2
+from utils import resolve_city_slug
+
+
+class TestNormalizePriceValue(unittest.TestCase):
+    def setUp(self):
+        yemek2._PRICE_UNIT_WARNED.clear()
+
+    def test_minor_100e_bolunur(self):
+        self.assertEqual(yemek2._normalize_price_value(4500, unit='minor'), 45.0)
+
+    def test_major_aynen_kalir(self):
+        self.assertEqual(yemek2._normalize_price_value(4500, unit='major'), 4500.0)
+
+    def test_sifir_ve_gecersiz(self):
+        self.assertEqual(yemek2._normalize_price_value(0, unit='major'), 0.0)
+        self.assertEqual(yemek2._normalize_price_value(-5, unit='minor'), 0.0)
+        self.assertEqual(yemek2._normalize_price_value('abc', unit='major'), 0.0)
+        self.assertEqual(yemek2._normalize_price_value(None, unit='minor'), 0.0)
+
+    def test_unit_verildiginde_uyari_yok(self):
+        yemek2._normalize_price_value(5000, unit='minor', site='Getir')
+        yemek2._normalize_price_value(5000, unit='major', site='Migros')
+        self.assertEqual(yemek2._PRICE_UNIT_WARNED, set())
+
+    def test_unit_yoksa_tahmin_ve_uyari(self):
+        with self.assertLogs('yemek2', level='WARNING') as log:
+            self.assertEqual(yemek2._normalize_price_value(5000, site='yeni'), 50.0)
+        self.assertIn('price_unit eksik', log.output[0])
+        self.assertIn('yeni', log.output[0])
+
+    def test_uyari_site_basina_tek(self):
+        with self.assertLogs('yemek2', level='WARNING') as log:
+            for _ in range(5):
+                yemek2._normalize_price_value(5000, site='yeni')
+            yemek2._normalize_price_value(6000, site='baska')
+        self.assertEqual(len(log.output), 2)
+
+    def test_unit_yoksa_heuristik_sinirlari(self):
+        # assertLogs beklenen uyariyi yakalar; test ciktisi temiz kalir.
+        with self.assertLogs('yemek2', level='WARNING'):
+            self.assertEqual(yemek2._normalize_price_value(2999), 2999.0)
+            self.assertEqual(yemek2._normalize_price_value(3000), 30.0)
+            self.assertEqual(yemek2._normalize_price_value(200000), 2000.0)
+            self.assertEqual(yemek2._normalize_price_value(200001), 200001.0)
+            self.assertEqual(yemek2._normalize_price_value(4500.5), 4500.5)
+
+
+class TestNormalizeResultPrices(unittest.TestCase):
+    def setUp(self):
+        yemek2._PRICE_UNIT_WARNED.clear()
+
+    def test_minor_ve_major_birlikte(self):
+        rows = [
+            {'site': 'Getir', 'price': 4500, 'price_unit': 'minor'},
+            {'site': 'Migros', 'price': 180, 'price_unit': 'major'},
+        ]
+        out = yemek2._normalize_result_prices(rows)
+        self.assertEqual([r['price'] for r in out], [45.0, 180.0])
+        # Cikista birim her zaman major'a sabitlenir.
+        self.assertEqual({r['price_unit'] for r in out}, {'major'})
+
+    def test_gercek_indirim_korunur(self):
+        out = yemek2._normalize_result_prices(
+            [{'price': 100, 'discounted': 80, 'price_unit': 'major'}]
+        )
+        self.assertEqual(out[0]['discounted'], 80.0)
+
+    def test_indirim_fiyattan_kucuk_degilse_sifirlanir(self):
+        for discounted in (100, 120):
+            out = yemek2._normalize_result_prices(
+                [{'price': 100, 'discounted': discounted, 'price_unit': 'major'}]
+            )
+            self.assertEqual(out[0]['discounted'], 0.0)
+
+    def test_girdi_kopyalanir_orijinal_bozulmaz(self):
+        row = {'price': 4500, 'price_unit': 'minor'}
+        yemek2._normalize_result_prices([row])
+        self.assertEqual(row['price'], 4500)
+        self.assertEqual(row['price_unit'], 'minor')
+
+
+class TestEffectivePrice(unittest.TestCase):
+    def setUp(self):
+        yemek2._PRICE_UNIT_WARNED.clear()
+
+    def test_indirim_varsa_indirimli_fiyat(self):
+        row = {'price': 100, 'discounted': 80, 'price_unit': 'major'}
+        self.assertEqual(yemek2._get_effective_price(row), 80.0)
+
+    def test_indirim_yoksa_normal_fiyat(self):
+        row = {'price': 100, 'discounted': 0, 'price_unit': 'major'}
+        self.assertEqual(yemek2._get_effective_price(row), 100.0)
+
+    def test_gorunur_fiyat_kontrolu(self):
+        self.assertTrue(yemek2._has_visible_price({'price': 10, 'price_unit': 'major'}))
+        self.assertFalse(yemek2._has_visible_price({'price': 0, 'price_unit': 'major'}))
+
+
+class TestSortResults(unittest.TestCase):
+    def setUp(self):
+        yemek2._PRICE_UNIT_WARNED.clear()
+        self.rows = [
+            {'product_name': 'c', 'store_title': 'Z', 'price': 50, 'price_unit': 'major'},
+            {'product_name': 'a', 'store_title': 'M', 'price': 10, 'price_unit': 'major'},
+            {'product_name': 'b', 'store_title': 'A', 'price': 0, 'price_unit': 'major'},
+        ]
+
+    def test_fiyata_gore_artan_ve_fiyatsizlar_sonda(self):
+        names = [r['product_name'] for r in yemek2.sort_results(self.rows, 'price')]
+        self.assertEqual(names, ['a', 'c', 'b'])
+
+    def test_fiyata_gore_azalan_ve_fiyatsizlar_sonda(self):
+        names = [r['product_name'] for r in yemek2.sort_results(self.rows, 'price_desc')]
+        self.assertEqual(names, ['c', 'a', 'b'])
+
+    def test_magaza_ve_isim_siralamasi(self):
+        by_store = [r['store_title'] for r in yemek2.sort_results(self.rows, 'store')]
+        self.assertEqual(by_store, ['A', 'M', 'Z'])
+        by_name = [r['product_name'] for r in yemek2.sort_results(self.rows, 'name')]
+        self.assertEqual(by_name, ['a', 'b', 'c'])
+
+    def test_bilinmeyen_anahtar_sirayi_bozmaz(self):
+        self.assertEqual(yemek2.sort_results(self.rows, 'yok'), self.rows)
+
+
+class TestResolveCitySlug(unittest.TestCase):
+    def test_alias_ana_ile_cozulur(self):
+        self.assertEqual(resolve_city_slug('Bodrum'), 'mugla')
+        self.assertEqual(resolve_city_slug('Fethiye'), 'mugla')
+        self.assertEqual(resolve_city_slug('Iskenderun'), 'hatay')
+
+    def test_turkce_yazim_ve_buyuk_harf(self):
+        self.assertEqual(resolve_city_slug('İstanbul'), 'istanbul')
+        self.assertEqual(resolve_city_slug('  ANKARA  '), 'ankara')
+
+    def test_alias_olmayan_aynen_doner(self):
+        self.assertEqual(resolve_city_slug('izmir'), 'izmir')
+
+
+class TestApiContract(unittest.TestCase):
+    def setUp(self):
+        from fastapi.testclient import TestClient
+        from yemek_mobil.app import app
+        self.client = TestClient(app)
+
+    def test_health(self):
+        self.assertEqual(self.client.get('/health').json(), {'status': 'ok'})
+
+    def test_options_platformlari_tek_kaynaktan_turetir(self):
+        # Sabit liste geri gelirse yeni platform eklendiginde sessizce kaybolur.
+        platforms = self.client.get('/options').json()['platforms']
+        self.assertEqual(platforms, ['all'] + list(yemek2.PLATFORM_TIMEOUT_SECONDS))
+        self.assertIn('yemeksepeti', platforms)
+
+    def test_options_sort_by_yemek2_ile_uyumlu(self):
+        rows = [{'product_name': 'x', 'store_title': 'y', 'price': 1, 'price_unit': 'major'}]
+        for key in self.client.get('/options').json()['sort_by']:
+            # Desteklenmeyen anahtar listeye girerse burada fark edilir.
+            self.assertEqual(len(yemek2.sort_results(rows, key)), 1)
+
+
+if __name__ == '__main__':
+    unittest.main()
