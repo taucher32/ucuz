@@ -7,6 +7,11 @@ fastapi
 uvicorn
 supabase
 
+# fastapi.testclient.TestClient httpx istiyor ama fastapi onu zorunlu
+# bagimlilik olarak cekmiyor. Su an yalnizca supabase uzerinden geliyor;
+# supabase opsiyonel oldugu icin acikca bildiriliyor, yoksa testler kirilir.
+httpx
+
 # Yemeksepeti provider (opsiyonel, lazy import)
 # Kurulum sonrasi: playwright install chromium
 playwright>=1.30.0
