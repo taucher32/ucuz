@@ -22,5 +22,11 @@ build/
 # Editor - icindeki yollar bu makineye ozel (mutlak E:/ yollari)
 .vscode/
 
+# Arastirma notlari - bilincli olarak depo disinda tutuluyor.
+# arastirma_tiklagelsin.md, robots.txt'inde /api'yi kapatmis bir servisin
+# endpoint ve baslik detaylarini iceriyor; repo public oldugu icin
+# yayinlanmiyor. Dosya yerelde duruyor.
+arastirma_*.md
+
 # Secrets
 .env
