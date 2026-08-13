@@ -15,6 +15,7 @@ from config import (
     CACHE_DIR,
     CACHE_TTL,
     SEARCH_LOG_DIR,
+    SEARCH_LOG_KEEP,
     DEFAULT_HEADERS,
     REQUEST_TIMEOUT,
     REQUEST_RETRIES,
@@ -367,4 +368,31 @@ def write_search_log(meta: Dict[str, Any], payload: Dict[str, Any], raw: Optiona
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 
+    prune_search_logs()
     return str(path)
+
+
+def prune_search_logs(keep: int = SEARCH_LOG_KEEP) -> int:
+    """En yeni `keep` arama kaydini birakip eskileri siler.
+
+    Dosya adlari UTC zaman damgasiyla basladigi icin sozluk sirasi kronolojik
+    siraya esittir; ayrica stat() cagirmaya gerek kalmaz.
+
+    keep <= 0 ise budama yapilmaz. Silinen dosya sayisini dondurur.
+    """
+    if keep <= 0:
+        return 0
+    if not SEARCH_LOG_DIR.exists():
+        return 0
+
+    files = sorted(SEARCH_LOG_DIR.glob("*.json"))
+    stale = files[:-keep]
+    removed = 0
+    for old in stale:
+        try:
+            old.unlink()
+            removed += 1
+        except OSError:
+            # Baska bir surec okuyor olabilir; bir sonraki yazimda tekrar denenir.
+            pass
+    return removed

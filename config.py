@@ -136,6 +136,10 @@ CITIES = list(CITY_COORDS.keys())
 # ==================== ÖNBELLEK AYARLARI ====================
 CACHE_DIR = PROJECT_ROOT / '.cache'
 SEARCH_LOG_DIR = PROJECT_ROOT / 'search_logs'
+# log_json=true ile yazilan arama kayitlarindan kac tanesi tutulacak.
+# Kayit basina ~240 KB; rotasyon olmadan surekli acik birakilirsa sinirsiz buyur.
+# 0 veya negatif deger budamayi kapatir.
+SEARCH_LOG_KEEP = 200
 CACHE_TTL = 3600  # saniye
 
 # ==================== HTTP AYARLARI ====================

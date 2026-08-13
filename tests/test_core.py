@@ -146,6 +146,60 @@ class TestResolveCitySlug(unittest.TestCase):
         self.assertEqual(resolve_city_slug('izmir'), 'izmir')
 
 
+class TestPruneSearchLogs(unittest.TestCase):
+    """search_logs budama mantigi. Gercek dizine dokunmamak icin
+    SEARCH_LOG_DIR gecici bir klasore yonlendiriliyor."""
+
+    def setUp(self):
+        import tempfile
+        import utils
+        from pathlib import Path
+
+        self.utils = utils
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self._orig = utils.SEARCH_LOG_DIR
+        utils.SEARCH_LOG_DIR = Path(self.tmp.name)
+        self.addCleanup(lambda: setattr(utils, 'SEARCH_LOG_DIR', self._orig))
+
+    def _make(self, count):
+        # Dosya adlari zaman damgasiyla baslar; sozluk sirasi = kronolojik sira.
+        for i in range(count):
+            (self.utils.SEARCH_LOG_DIR / f'2026081{i // 10}_{i:06d}_all_x_y.json').write_text('{}')
+
+    def _names(self):
+        return sorted(p.name for p in self.utils.SEARCH_LOG_DIR.glob('*.json'))
+
+    def test_en_yeniler_kalir_eskiler_silinir(self):
+        self._make(10)
+        self.assertEqual(self.utils.prune_search_logs(keep=3), 7)
+        kalan = self._names()
+        self.assertEqual(len(kalan), 3)
+        # Silinenler en eskiler olmali.
+        self.assertEqual(kalan, sorted(kalan)[-3:])
+        self.assertNotIn('20260810_000000_all_x_y.json', kalan)
+
+    def test_limitin_altinda_hicbir_sey_silinmez(self):
+        self._make(3)
+        self.assertEqual(self.utils.prune_search_logs(keep=10), 0)
+        self.assertEqual(len(self._names()), 3)
+
+    def test_sifir_veya_negatif_budamayi_kapatir(self):
+        self._make(5)
+        self.assertEqual(self.utils.prune_search_logs(keep=0), 0)
+        self.assertEqual(self.utils.prune_search_logs(keep=-1), 0)
+        self.assertEqual(len(self._names()), 5)
+
+    def test_bos_dizin_hata_vermez(self):
+        self.assertEqual(self.utils.prune_search_logs(keep=5), 0)
+
+    def test_json_disi_dosyalara_dokunmaz(self):
+        self._make(5)
+        (self.utils.SEARCH_LOG_DIR / 'README.txt').write_text('x')
+        self.utils.prune_search_logs(keep=1)
+        self.assertTrue((self.utils.SEARCH_LOG_DIR / 'README.txt').exists())
+
+
 class TestApiContract(unittest.TestCase):
     def setUp(self):
         from fastapi.testclient import TestClient
