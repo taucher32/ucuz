@@ -1,0 +1,26 @@
+# Depoda her zaman LF tut; calisma kopyasinda isletim sisteminin yerlisi kullanilsin.
+# Bu olmadan Windows disinda calisan biri tum dosyalari degismis gorur.
+* text=auto
+
+# Kabuk betikleri Windows'ta bile LF olmali, yoksa bash calistiramaz.
+*.sh text eol=lf
+gradlew text eol=lf
+
+# Windows'a ozgu betikler CRLF kalmali.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+gradlew.bat text eol=crlf
+
+# Ikili dosyalar - diff/normalize edilmesin.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.jar binary
+*.keystore binary
+*.jks binary
