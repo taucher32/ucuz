@@ -1,5 +1,14 @@
 ﻿# Ucuz Mobil Surum
 
+Migros Yemek, Trendyol GO, Getir Yemek ve Yemeksepeti uzerinde yemek/urun
+fiyatlarini karsilastiran bir sistem. Python cekirdek + FastAPI backend +
+Flutter istemci.
+
+> **Kapsam:** Bu proje platformlarin belgelenmemis ic uc noktalarini cagirir
+> ve en az iki platformun kullanim kosullariyla celisir. Kisisel kullanim,
+> ogrenme ve teknik referans amaclidir; ticari kullanim icin uygun degildir.
+> Ayrinti: [Bu Proje Ne Yapiyor — ve Sinirlari](#bu-proje-ne-yapiyor--ve-sinirlari)
+
 Bu klasor, `yemek_programi` icin bagimsiz mobil surum paketidir.
 
 Icerik:
@@ -44,12 +53,76 @@ python -m unittest discover -s tests -t .
 Ag erisimi gerektirmezler; normalize/fiyat/siralama mantigini ve API
 sozlesmesini kontrol ederler.
 
-## Entegrasyon Notlari
+## Bu Proje Ne Yapiyor — ve Sinirlari
 
-- Trendyol icin resmi partner dokumantasyonu vardir. Marketplace entegrasyonunda Basic Auth ve `User-Agent` zorunludur; bu ayarlar satici/partner panelinden alinan bilgilerle kullanilir.
-- Getir icin de partner/developer akislari ayri olabilir; tuketici uygulamasinin arka plan istekleri resmi partner entegrasyonu ile ayni kabul edilmemelidir.
-- Bu projedeki Trendyol/Getir/Migros provider'lari resmi seller/partner API anahtari kullanmaz. Kamuya acik web/veri akislari ve dayanikli `requests` cagrilari ile calisir.
-- Ozel `authorization`, `x-agent`, cihaz imzasi veya benzeri gizli basliklar projede kullanilmaz ve eklenmemelidir.
+Bu bolum bilerek acik yazildi. Onceki hali projenin gercekte yaptigini tam
+yansitmiyordu.
+
+### Yontem
+
+Proje, dort platformun **resmi olarak belgelenmemis, tuketici uygulamalarinin
+kullandigi ic uc noktalarini** cagirir:
+
+| Platform | Yontem |
+|---|---|
+| Migros | `migros.com.tr/rest/food-bff/...` dahili REST |
+| Trendyol GO | `api.tgoapis.com/...` dahili REST |
+| Getir | `food-client-api-gateway.getirapi.com/...` dahili REST |
+| Yemeksepeti | sitemap + `tr.fd-api.com` vendor API, **Playwright + `playwright-stealth`** |
+
+Resmi satici/partner API anahtari kullanilmaz; ozel `authorization`, `x-agent`
+veya cihaz imzasi basliklari eklenmez. Bu kural korunuyor ve yeni provider'lar
+icin de gecerlidir.
+
+**Ancak bu, "tamamen kamuya acik akislar" demek degildir:**
+
+- Cagrilan uc noktalar belgelenmis kamu API'leri degil, uygulamalarin ic
+  cagrilaridir.
+- Yemeksepeti otomatik erisimi teknik olarak blokluyor; bu provider blogu
+  asmak icin `playwright-stealth` kullaniyor. Stealth, bot tespitinden
+  kacinmak icin tasarlanmis bir kutuphanedir. Bu, pasif veri okumanin
+  otesinde bir davranistir ve boyle adlandirilmalidir.
+
+### Platformlarin kullanim kosullari
+
+Dort platformun kosullari incelendi. Ozet (hukuki tavsiye degil, metinlerin
+olgusal ozeti; tarih 2026-08-15):
+
+- **Migros** — en kisitlayici. Kullanim Kosullari `"deep-link"`,
+  `"page-scrape"`, `"robot"`, `"spider"` ve "diger otomatik cihaz, program,
+  algoritma veya metodoloji" kullanimini acikca yasakliyor; icerigin
+  yalnizca "sahsi, ticari olmayan" amacla kullanilabilecegini soyluyor.
+- **Getir** — veri tabani, katalog ve listelerin cogaltilmasini,
+  kopyalanmasini ve dagitilmasini yasakliyor; hizmetlerin ticari amacla
+  kullanilmasini da yasakliyor (md. 7.3).
+- **Trendyol** — acik robot/scrape yasagi bulunamadi; jenerik telif maddesi
+  var. Provider'in cagirdigi Trendyol GO icin ayri bir sozlesme bulunamadi.
+- **Yemeksepeti** — kosul metnine erisilemedi (otomatik erisim bloklu).
+
+Yani **bu projenin yaptigi is, en az iki platformun kullanim kosullariyla
+celisiyor.** Bunu bilerek belirtiyoruz.
+
+### Amaclanan kullanim
+
+Bu depo **kisisel kullanim, ogrenme ve teknik referans** amaciyla
+paylasilmistir. Ticari kullanim icin uygun degildir; yukaridaki kosullar
+ticari kullanimi ayrica yasakliyor.
+
+Kullanmayi dusunuyorsaniz:
+
+- Sorumluluk kullanicidadir. Platformlarin kosullarini kendiniz okuyun.
+- Istek hizini dusuk tutun; `config.py` icindeki timeout/retry ayarlarini
+  agresiflestirmeyin.
+- Elde edilen veriyi yeniden yayinlamayin veya bir urune donusturmeyin.
+- Bir platform kaldirilmasini isterse ilgili provider silinecektir.
+
+### Yeni provider eklerken
+
+- Sonuc semasina `'price_unit': 'major'` veya `'minor'` mutlaka konmalidir
+  (bkz. `yemek2._normalize_price_value` uyarisi).
+- Gizli/ayricalikli kimlik dogrulama basliklari eklenmez.
+- Hedef platformun `robots.txt` ve kullanim kosullari once okunmalidir;
+  bulgular `arastirma_*.md` olarak yerel tutulur.
 
 ## HTTP Debug
 
