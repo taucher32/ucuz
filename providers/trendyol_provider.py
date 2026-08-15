@@ -17,6 +17,28 @@ TRENDYOL_COOKIES = {
     'tgo-sid': os.environ.get('TRENDYOL_TGO_SID', ''),
 }
 
+# Migros/Getir provider'larindaki _LAST_*_STATUS deseninin ayni. Eskiden
+# istek hatalari yalnizca print() ile konsola yaziliyordu, cagirana hic
+# yansimiyordu.
+_LAST_TRENDYOL_STATUS = {
+    'had_fetch_error': False,
+    'restaurant_fetch_failures': 0,
+}
+
+
+def _reset_trendyol_status():
+    _LAST_TRENDYOL_STATUS['had_fetch_error'] = False
+    _LAST_TRENDYOL_STATUS['restaurant_fetch_failures'] = 0
+
+
+def _mark_restaurant_fetch_failure():
+    _LAST_TRENDYOL_STATUS['had_fetch_error'] = True
+    _LAST_TRENDYOL_STATUS['restaurant_fetch_failures'] += 1
+
+
+def get_last_trendyol_status():
+    return dict(_LAST_TRENDYOL_STATUS)
+
 
 from config import CITY_COORDS as COMMON_CITY_COORDS
 
@@ -229,6 +251,7 @@ def get_trendyol_restaurants(lat, lng, query='', page=1, page_size=50):
         )
     except (requests.RequestException, ValueError) as e:
         print(f'Trendyol hatasi: {e}')
+        _mark_restaurant_fetch_failure()
         return {}
 
 
@@ -255,6 +278,7 @@ def get_trendyol_restaurants_by_coords(lat, lng, page=1, page_size=50, extra_par
         return request_json('GET', url, params=params, headers=headers, timeout=15)
     except (requests.RequestException, ValueError) as e:
         print(f'Trendyol (coords) hatasi: {e}')
+        _mark_restaurant_fetch_failure()
         return {}
 
 
@@ -491,6 +515,7 @@ def _candidate_coords_for_city(city_id):
 
 
 def search_dish_in_city_trendyol(supplier_id, city_id, query, max_stores=300):
+    _reset_trendyol_status()
     _ = supplier_id
     all_results = []
     for coords in _candidate_coords_for_city(city_id):

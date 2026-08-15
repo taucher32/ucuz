@@ -17,6 +17,7 @@ from providers.migros_provider import (
     search_dish_in_city_migros_parallel,
 )
 from providers.trendyol_provider import (
+    get_last_trendyol_status,
     get_trendyol_cities,
     search_dish_in_city_trendyol,
 )
@@ -25,6 +26,7 @@ from providers.getir_provider import (
     search_dish_in_city_getir,
 )
 from providers.yemeksepeti_provider import (
+    get_last_yemeksepeti_status,
     search_dish_in_city_yemeksepeti,
 )
 from config import CACHE_TTL
@@ -384,20 +386,34 @@ def search_with_args(args):
     getir_failed = bool(platform_results.get('errors', {}).get('getir'))
     getir_fetch_warning = bool(getir_status.get('had_fetch_error'))
 
+    trendyol_status = get_last_trendyol_status() if run_trendyol else {}
+    trendyol_failed = bool(platform_results.get('errors', {}).get('trendyol'))
+    trendyol_fetch_warning = bool(trendyol_status.get('had_fetch_error'))
+
+    yemeksepeti_status = get_last_yemeksepeti_status() if need_yemeksepeti else {}
+    yemeksepeti_failed = bool(platform_results.get('errors', {}).get('yemeksepeti'))
+    yemeksepeti_fetch_warning = bool(yemeksepeti_status.get('had_fetch_error'))
+
     if run_migros:
         if len(migros_results) == 0 and (migros_failed or migros_fetch_warning):
             print('    [WARN] Migros aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
         else:
             print(f"    [OK] Migros: {len(migros_results)} sonuc")
     if run_trendyol:
-        print(f"    [OK] Trendyol: {len(trendyol_results)} sonuc")
+        if len(trendyol_results) == 0 and (trendyol_failed or trendyol_fetch_warning):
+            print('    [WARN] Trendyol aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
+        else:
+            print(f"    [OK] Trendyol: {len(trendyol_results)} sonuc")
     if run_getir:
         if len(getir_results) == 0 and (getir_failed or getir_fetch_warning):
             print('    [WARN] Getir aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
         else:
             print(f"    [OK] Getir: {len(getir_results)} sonuc")
     if need_yemeksepeti:
-        print(f"    [OK] Yemeksepeti: {len(yemeksepeti_results)} sonuc")
+        if len(yemeksepeti_results) == 0 and (yemeksepeti_failed or yemeksepeti_fetch_warning):
+            print('    [WARN] Yemeksepeti aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
+        else:
+            print(f"    [OK] Yemeksepeti: {len(yemeksepeti_results)} sonuc")
 
     platform_groups = []
     if run_migros:

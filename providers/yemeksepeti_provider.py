@@ -108,6 +108,29 @@ _BATCH_SIZE = 400
 # Sitemap'ten kac ek kod eklenir
 _DEFAULT_SITEMAP_EXTRA = 48
 
+# Migros/Getir/Trendyol provider'larindaki _LAST_*_STATUS deseninin ayni.
+# _fetch_all_vendors_async denenen vendor sayisi > 0 iken hicbir kayit
+# donmezse (en olasi neden: site otomatik erisimi blokluyor, bkz.
+# README "Bu Proje Ne Yapiyor - ve Sinirlari") burada isaretlenir.
+_LAST_YEMEKSEPETI_STATUS = {
+    'had_fetch_error': False,
+    'blocked_batches': 0,
+}
+
+
+def _reset_yemeksepeti_status():
+    _LAST_YEMEKSEPETI_STATUS['had_fetch_error'] = False
+    _LAST_YEMEKSEPETI_STATUS['blocked_batches'] = 0
+
+
+def _mark_possibly_blocked():
+    _LAST_YEMEKSEPETI_STATUS['had_fetch_error'] = True
+    _LAST_YEMEKSEPETI_STATUS['blocked_batches'] += 1
+
+
+def get_last_yemeksepeti_status():
+    return dict(_LAST_YEMEKSEPETI_STATUS)
+
 # Şehirlere ait semt/mahalle/ilçe adları — sitemap slug eşleştirmesi için.
 # Vendor API city_filter zaten yanlış şehirleri eliyor, buradaki amaç
 # rastgele sitemap seçimi yerine hedef şehre yakın URL havuzu oluşturmak.
@@ -531,12 +554,14 @@ async def _fetch_all_vendors_async(
     elif vendor_pairs:
         # vendor_pairs doluydu ama tek kayit gelmedi: stealth kaldirildiktan
         # sonra bu, siteinin bot tespiti ile bloklamasinin en olasi isareti.
-        # Sessizce bos donmek yerine acikca soyleniyor.
+        # Sessizce bos donmek yerine acikca soyleniyor VE cagirana yansitiliyor
+        # (get_last_yemeksepeti_status -> yemek2.py / service.py).
         print(
             '  [YemekSepeti] UYARI: 0 vendor sonuc verdi (denenen: '
             f'{len(vendor_pairs)}). Site otomatik erisimi blokluyor olabilir; '
             'stealth kullanilmiyor. Bkz. README "Bu Proje Ne Yapiyor - ve Sinirlari".'
         )
+        _mark_possibly_blocked()
 
     return all_records
 
@@ -569,6 +594,7 @@ def search_dish_in_city_yemeksepeti(
     Vendor menü verisi şehir bazında 2 saat cache'lenir — aynı şehirde
     farklı sorgular Playwright çalıştırmaz, rate limit baskısı azalır.
     """
+    _reset_yemeksepeti_status()
     ys_city = YS_CITY_SLUGS.get(_normalize_text(city_slug), _normalize_text(city_slug))
 
     # Cache kontrol

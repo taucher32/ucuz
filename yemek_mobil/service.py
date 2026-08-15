@@ -9,6 +9,8 @@ from yemek2 import (
     get_city_list,
     get_last_getir_status,
     get_last_migros_status,
+    get_last_trendyol_status,
+    get_last_yemeksepeti_status,
     get_trendyol_cities,
     normalize_text,
     sort_results,
@@ -122,6 +124,8 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
 
     migros_status = get_last_migros_status() if run_migros else {}
     getir_status = get_last_getir_status() if run_getir else {}
+    trendyol_status = get_last_trendyol_status() if run_trendyol else {}
+    yemeksepeti_status = get_last_yemeksepeti_status() if need_yemeksepeti else {}
     warns = []
     if selected == "all":
         if not run_migros:
@@ -132,6 +136,10 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
         warns.append("Migros tarafında eksik veri olabilir")
     if getir_status.get("had_fetch_error"):
         warns.append("Getir tarafında eksik veri olabilir")
+    if trendyol_status.get("had_fetch_error"):
+        warns.append("Trendyol tarafında eksik veri olabilir")
+    if yemeksepeti_status.get("had_fetch_error"):
+        warns.append("Yemeksepeti tarafında eksik veri olabilir (site erişimi bloklamış olabilir)")
 
     payload = {
         "grouped": grouped,

@@ -258,5 +258,124 @@ class TestGetirFetchStatus(unittest.TestCase):
         self.assertGreaterEqual(status['restaurant_list_failures'], 1)
 
 
+class TestTrendyolFetchStatus(unittest.TestCase):
+    """Getir/Migros ile ayni desen: istek hatalari artik sessizce
+    yutulmuyor, get_last_trendyol_status() ile disariya yansiyor."""
+
+    def setUp(self):
+        trendyol._reset_trendyol_status()
+        self.addCleanup(trendyol._reset_trendyol_status)
+
+    def test_reset_sifirlar(self):
+        trendyol._mark_restaurant_fetch_failure()
+        trendyol._reset_trendyol_status()
+        self.assertEqual(
+            trendyol.get_last_trendyol_status(),
+            {'had_fetch_error': False, 'restaurant_fetch_failures': 0},
+        )
+
+    def test_hata_isaretlenir(self):
+        trendyol._mark_restaurant_fetch_failure()
+        status = trendyol.get_last_trendyol_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['restaurant_fetch_failures'], 1)
+
+    def test_hata_yoksa_bayrak_kalkmaz(self):
+        self.assertFalse(trendyol.get_last_trendyol_status()['had_fetch_error'])
+
+    def test_get_last_trendyol_status_kopya_dondurur(self):
+        status = trendyol.get_last_trendyol_status()
+        status['had_fetch_error'] = True
+        self.assertFalse(trendyol.get_last_trendyol_status()['had_fetch_error'])
+
+    def test_get_trendyol_restaurants_hata_verirse_isaretler_ve_cokmez(self):
+        original = trendyol.request_json
+        trendyol.request_json = lambda *a, **k: (_ for _ in ()).throw(
+            trendyol.requests.RequestException('baglanti yok')
+        )
+        try:
+            result = trendyol.get_trendyol_restaurants(41.0, 29.0, query='lahmacun')
+        finally:
+            trendyol.request_json = original
+
+        self.assertEqual(result, {})
+        status = trendyol.get_last_trendyol_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['restaurant_fetch_failures'], 1)
+
+    def test_arama_girisi_durumu_sifirlar(self):
+        # city_id=34 (istanbul) CITY_SEARCH_POINTS'te 12 koordinat noktasi
+        # tasir; menu_results bos kalirsa her nokta icin gercek aga cikan
+        # fallback tetiklenir (collect_all_trendyol_restaurants_by_coords).
+        # Bunu onlemek icin hem ana aramayi hem fallback'i mock'luyoruz VE
+        # CITY_SEARCH_POINTS'te olmayan, tek koordinatli bir sehir seciyoruz.
+        self.assertNotIn('mersin', trendyol.CITY_SEARCH_POINTS)
+        mersin_id = next(cid for cid, slug in trendyol.CITY_SLUG_BY_ID.items() if slug == 'mersin')
+
+        trendyol._mark_restaurant_fetch_failure()
+        self.assertTrue(trendyol.get_last_trendyol_status()['had_fetch_error'])
+
+        original_search = trendyol.get_trendyol_restaurants
+        original_fallback = trendyol.get_trendyol_restaurants_by_coords
+        trendyol.get_trendyol_restaurants = lambda *a, **k: {'restaurants': []}
+        trendyol.get_trendyol_restaurants_by_coords = lambda *a, **k: {'restaurants': []}
+        try:
+            trendyol.search_dish_in_city_trendyol(
+                supplier_id=None, city_id=mersin_id, query='lahmacun', max_stores=5
+            )
+        finally:
+            trendyol.get_trendyol_restaurants = original_search
+            trendyol.get_trendyol_restaurants_by_coords = original_fallback
+
+        self.assertFalse(trendyol.get_last_trendyol_status()['had_fetch_error'])
+
+
+class TestYemeksepetiFetchStatus(unittest.TestCase):
+    """Ayni desen: bloklanma sinyali artik yalnizca print degil,
+    get_last_yemeksepeti_status() ile de disariya yansiyor."""
+
+    def setUp(self):
+        yemeksepeti._reset_yemeksepeti_status()
+        self.addCleanup(yemeksepeti._reset_yemeksepeti_status)
+
+    def test_reset_sifirlar(self):
+        yemeksepeti._mark_possibly_blocked()
+        yemeksepeti._reset_yemeksepeti_status()
+        self.assertEqual(
+            yemeksepeti.get_last_yemeksepeti_status(),
+            {'had_fetch_error': False, 'blocked_batches': 0},
+        )
+
+    def test_blok_isaretlenir(self):
+        yemeksepeti._mark_possibly_blocked()
+        status = yemeksepeti.get_last_yemeksepeti_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['blocked_batches'], 1)
+
+    def test_hata_yoksa_bayrak_kalkmaz(self):
+        self.assertFalse(yemeksepeti.get_last_yemeksepeti_status()['had_fetch_error'])
+
+    def test_get_last_yemeksepeti_status_kopya_dondurur(self):
+        status = yemeksepeti.get_last_yemeksepeti_status()
+        status['had_fetch_error'] = True
+        self.assertFalse(yemeksepeti.get_last_yemeksepeti_status()['had_fetch_error'])
+
+    def test_cache_hit_yolu_durumu_sifirlar_ag_kullanmaz(self):
+        # search_dish_in_city_yemeksepeti basinda reset var; cache doluysa
+        # Playwright hic calismadan erken donuyor. Once bayragi kirletip
+        # cache'i doldurarak reset'in gercekten calistigini dogruluyoruz.
+        yemeksepeti._mark_possibly_blocked()
+        self.assertTrue(yemeksepeti.get_last_yemeksepeti_status()['had_fetch_error'])
+
+        ys_city = yemeksepeti.YS_CITY_SLUGS.get('istanbul', 'istanbul')
+        yemeksepeti._vendor_cache[ys_city] = ([], yemeksepeti.time.time())
+        self.addCleanup(yemeksepeti._vendor_cache.pop, ys_city, None)
+
+        result = yemeksepeti.search_dish_in_city_yemeksepeti('istanbul', 'lahmacun', max_stores=5)
+
+        self.assertEqual(result, [])
+        self.assertFalse(yemeksepeti.get_last_yemeksepeti_status()['had_fetch_error'])
+
+
 if __name__ == '__main__':
     unittest.main()
