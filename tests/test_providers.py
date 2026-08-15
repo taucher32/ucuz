@@ -180,6 +180,69 @@ class TestProviderConfigs(unittest.TestCase):
         self.assertFalse(yemeksepeti._matches_query('ab', 'Alakasiz Urun'))
 
 
+class TestMigrosStoreMenuFetch(unittest.TestCase):
+    """_get_store_menu: sayisal store_id fallback'i kaldirildi.
+
+    Canli testte (2026-08-16) dogrulandi: Migros'un magaza detay endpoint'i
+    prettyName desenini ('xxx-st-hex') zorunlu kilar; ciplak sayisal ID
+    HER ZAMAN 422 doner (govde: "prettyName: '...' ile eslesmeli"). Eski
+    kod pretty basarisiz/yoksa sayisal ID ile ayni endpoint'i tekrar
+    deniyordu - yapisal olarak asla basarili olamayacagi icin garantili
+    ikinci bir basarisiz istek ve mukerrer hata sayimi uretiyordu."""
+
+    def setUp(self):
+        migros._reset_migros_status()
+        self.addCleanup(migros._reset_migros_status)
+
+    def test_pretty_basariliysa_tek_istek_tek_sonuc(self):
+        calls = []
+        original = migros.get_store_menu_by_pretty
+        migros.get_store_menu_by_pretty = lambda pretty: (calls.append(pretty), {'ok': True})[1]
+        try:
+            result = migros._get_store_menu({'prettyNameUrl': 'foo-st-1', 'id': 999})
+        finally:
+            migros.get_store_menu_by_pretty = original
+
+        self.assertEqual(result, {'ok': True})
+        self.assertEqual(calls, ['foo-st-1'])  # sayisal id ile ikinci istek YOK
+        self.assertFalse(migros.get_last_migros_status()['had_fetch_error'])
+
+    def test_pretty_hata_verirse_tek_kez_isaretlenir_sayisal_denenmez(self):
+        calls = []
+
+        def boom(pretty):
+            calls.append(pretty)
+            raise migros.RequestException('bos govde')
+
+        original = migros.get_store_menu_by_pretty
+        migros.get_store_menu_by_pretty = boom
+        try:
+            result = migros._get_store_menu({'prettyNameUrl': 'foo-st-1', 'id': 999})
+        finally:
+            migros.get_store_menu_by_pretty = original
+
+        self.assertEqual(result, {})
+        self.assertEqual(calls, ['foo-st-1'])  # sayisal fallback denenmedi
+        status = migros.get_last_migros_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['menu_fetch_failures'], 1)  # eskiden 2 olurdu
+
+    def test_pretty_yoksa_ag_hic_kullanilmaz(self):
+        original = migros.get_store_menu_by_pretty
+        migros.get_store_menu_by_pretty = lambda pretty: (_ for _ in ()).throw(
+            AssertionError('pretty yokken cagrilmamali')
+        )
+        try:
+            result = migros._get_store_menu({'id': 999})
+        finally:
+            migros.get_store_menu_by_pretty = original
+
+        self.assertEqual(result, {})
+        status = migros.get_last_migros_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['menu_fetch_failures'], 1)
+
+
 class TestGetirFetchStatus(unittest.TestCase):
     """Getir'in Migros'takine benzer hata takip mekanizmasi.
 

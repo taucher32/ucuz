@@ -310,19 +310,22 @@ def _build_store_url(store):
 
 def _get_store_menu(store):
     pretty, _, store_id = _get_store_identity(store)
-    if pretty:
-        try:
-            return get_store_menu_by_pretty(pretty)
-        except (RequestException, ValueError) as e:
-            _mark_menu_fetch_failure()
-            print(f"    [WARN] Migros menu getirilemedi ({pretty}): {e}")
-    if store_id:
-        try:
-            return get_store_menu_by_pretty(str(store_id))
-        except (RequestException, ValueError) as e:
-            _mark_menu_fetch_failure()
-            print(f"    [WARN] Migros menu getirilemedi ({store_id}): {e}")
-    return {}
+    if not pretty:
+        # Sayisal store_id ile aynı endpoint'e dusmuyoruz: endpoint prettyName
+        # desenini ('xxx-st-hex') zorunlu kilar, cikplak sayisal ID her zaman
+        # 422 doner (dogrulandi 2026-08-16, canli test: govde "prettyName:
+        # '...' ile eslesmeli"). Eskiden bu bir "fallback" olarak deneniyordu;
+        # yapisal olarak asla basarili olamayacagi icin garantili ikinci bir
+        # basarisiz istek ve mukerrer hata sayimi uretiyordu.
+        _mark_menu_fetch_failure()
+        print(f"    [WARN] Migros menu getirilemedi (store_id={store_id}, pretty yok)")
+        return {}
+    try:
+        return get_store_menu_by_pretty(pretty)
+    except (RequestException, ValueError) as e:
+        _mark_menu_fetch_failure()
+        print(f"    [WARN] Migros menu getirilemedi ({pretty}): {e}")
+        return {}
 
 
 def _iter_menu_items(menu_json):
