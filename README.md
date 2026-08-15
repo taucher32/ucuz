@@ -68,7 +68,7 @@ kullandigi ic uc noktalarini** cagirir:
 | Migros | `migros.com.tr/rest/food-bff/...` dahili REST |
 | Trendyol GO | `api.tgoapis.com/...` dahili REST |
 | Getir | `food-client-api-gateway.getirapi.com/...` dahili REST |
-| Yemeksepeti | sitemap + `tr.fd-api.com` vendor API, **Playwright + `playwright-stealth`** |
+| Yemeksepeti | sitemap + `tr.fd-api.com` vendor API, **Playwright** (stealth yok) |
 
 Resmi satici/partner API anahtari kullanilmaz; ozel `authorization`, `x-agent`
 veya cihaz imzasi basliklari eklenmez. Bu kural korunuyor ve yeni provider'lar
@@ -78,10 +78,11 @@ icin de gecerlidir.
 
 - Cagrilan uc noktalar belgelenmis kamu API'leri degil, uygulamalarin ic
   cagrilaridir.
-- Yemeksepeti otomatik erisimi teknik olarak blokluyor; bu provider blogu
-  asmak icin `playwright-stealth` kullaniyor. Stealth, bot tespitinden
-  kacinmak icin tasarlanmis bir kutuphanedir. Bu, pasif veri okumanin
-  otesinde bir davranistir ve boyle adlandirilmalidir.
+- Yemeksepeti otomatik erisimi teknik olarak bloklayabiliyor. Proje bunu
+  asmaya calismaz: `playwright-stealth` bilincli olarak kullanilmiyor
+  (2026-08-15'te kaldirildi). Site bloklarsa provider o platform icin
+  bos sonuc doner ve konsola aciklayici bir uyari basar; program cokmez,
+  ama sessizce de gecistirmez.
 
 ### Platformlarin kullanim kosullari
 

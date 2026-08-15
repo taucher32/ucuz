@@ -3,11 +3,16 @@ Yemeksepeti provider - uc adimli yaklasim.
 
 Adim 1 (requests):   /city/{sehir} URL'si ile 48 temel restoran al.
 Adim 2 (requests):   Sitemap'ten ek restoran kodlari cek (max_extra).
-Adim 3 (Playwright): Stealth + route.fetch() ile tum vendor menu API'lerini
-                     tek browser session'indan sorgula. Vendor response'unda
+Adim 3 (Playwright): route.fetch() ile tum vendor menu API'lerini tek
+                     browser session'indan sorgula. Vendor response'unda
                      city bilgisi var; dogru sehre ait olmayanlar filtrelenir.
 
-Kurulum: pip install playwright playwright-stealth && playwright install chromium
+Bilincli olarak stealth kullanilmiyor (playwright-stealth kaldirildi,
+2026-08-15). Bot tespitinden aktif kacinma yerine: site tespit edip
+bloklarsa bu adim bos donen ve loglayan bir uyari verir, program cokmez.
+Bkz. README "Bu Proje Ne Yapiyor - ve Sinirlari".
+
+Kurulum: pip install playwright && playwright install chromium
 """
 
 import asyncio
@@ -411,20 +416,18 @@ async def _fetch_all_vendors_async(
     vendor_pairs: List[Tuple[str, str]],
     city_filter: str,
 ) -> List[Dict]:
-    """Playwright + Stealth + route.fetch() ile tum vendor'lari sorgular.
+    """Playwright + route.fetch() ile tum vendor'lari sorgular.
     Query bağımsız: tüm ürünleri record olarak döndürür, cache'lenebilir.
-    city_filter ile yanlış şehirdeki restoranlar atılır."""
+    city_filter ile yanlış şehirdeki restoranlar atılır.
+
+    Bilincli olarak bot-tespit kacinma (stealth) kullanmiyor. Site erisimi
+    bloklarsa hicbir vendor donmez; bu durum sessiz kalmaz, asagida
+    _warn_if_blocked() ile aciklayici bir uyari basilir."""
     try:
         from playwright.async_api import async_playwright
     except ImportError:
         print('  [YemekSepeti] Playwright yok: pip install playwright && playwright install chromium')
         return []
-
-    try:
-        from playwright_stealth import Stealth
-        _stealth = Stealth()
-    except ImportError:
-        _stealth = None
 
     all_records: List[Dict] = []
     matched_cities: Dict[str, int] = {}
@@ -442,8 +445,6 @@ async def _fetch_all_vendors_async(
             extra_http_headers={'Accept-Language': 'tr-TR,tr;q=0.9'},
         )
         page = await ctx.new_page()
-        if _stealth:
-            await _stealth.apply_stealth_async(page)
 
         for batch_start in range(0, len(vendor_pairs), _BATCH_SIZE):
             batch = vendor_pairs[batch_start: batch_start + _BATCH_SIZE]
@@ -527,6 +528,15 @@ async def _fetch_all_vendors_async(
     if matched_cities:
         top = sorted(matched_cities.items(), key=lambda x: -x[1])[:5]
         print(f'  [YemekSepeti] Sehir dagilimi: {dict(top)}')
+    elif vendor_pairs:
+        # vendor_pairs doluydu ama tek kayit gelmedi: stealth kaldirildiktan
+        # sonra bu, siteinin bot tespiti ile bloklamasinin en olasi isareti.
+        # Sessizce bos donmek yerine acikca soyleniyor.
+        print(
+            '  [YemekSepeti] UYARI: 0 vendor sonuc verdi (denenen: '
+            f'{len(vendor_pairs)}). Site otomatik erisimi blokluyor olabilir; '
+            'stealth kullanilmiyor. Bkz. README "Bu Proje Ne Yapiyor - ve Sinirlari".'
+        )
 
     return all_records
 

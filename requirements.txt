@@ -14,5 +14,7 @@ httpx
 
 # Yemeksepeti provider (opsiyonel, lazy import)
 # Kurulum sonrasi: playwright install chromium
+# playwright-stealth BILINCLI OLARAK kullanilmiyor (2026-08-15'te kaldirildi).
+# Bot tespitinden aktif kacinma yerine: engellenirse provider aciklayici bir
+# uyari basar. Bkz. README "Bu Proje Ne Yapiyor - ve Sinirlari".
 playwright>=1.30.0
-playwright-stealth
