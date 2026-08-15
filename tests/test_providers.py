@@ -180,5 +180,83 @@ class TestProviderConfigs(unittest.TestCase):
         self.assertFalse(yemeksepeti._matches_query('ab', 'Alakasiz Urun'))
 
 
+class TestGetirFetchStatus(unittest.TestCase):
+    """Getir'in Migros'takine benzer hata takip mekanizmasi.
+
+    Eskiden fetch hatalari yalnizca print() ile konsola yaziliyordu, hicbir
+    yere yansimiyordu; yemek_mobil/service.py 'eksik veri olabilir' uyarisi
+    Migros icin uretilebiliyordu ama Getir icin karsiligi yoktu."""
+
+    def setUp(self):
+        getir._reset_getir_status()
+        self.addCleanup(getir._reset_getir_status)
+
+    def test_reset_sifirlar(self):
+        getir._mark_restaurant_list_failure()
+        getir._mark_detail_failure()
+        getir._reset_getir_status()
+        self.assertEqual(
+            getir.get_last_getir_status(),
+            {'had_fetch_error': False, 'restaurant_list_failures': 0, 'detail_failures': 0},
+        )
+
+    def test_restaurant_list_hatasi_sayilir_ve_bayrak_kalkar(self):
+        getir._mark_restaurant_list_failure()
+        status = getir.get_last_getir_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['restaurant_list_failures'], 1)
+        self.assertEqual(status['detail_failures'], 0)
+
+    def test_detail_hatasi_ayri_sayilir(self):
+        getir._mark_detail_failure()
+        getir._mark_detail_failure()
+        status = getir.get_last_getir_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['detail_failures'], 2)
+        self.assertEqual(status['restaurant_list_failures'], 0)
+
+    def test_hata_yoksa_bayrak_kalkmaz(self):
+        self.assertFalse(getir.get_last_getir_status()['had_fetch_error'])
+
+    def test_get_last_getir_status_kopya_dondurur(self):
+        # Cagiran dondurulen sozlugu degistirse ic durumu bozmamali.
+        status = getir.get_last_getir_status()
+        status['had_fetch_error'] = True
+        status['restaurant_list_failures'] = 999
+        self.assertFalse(getir.get_last_getir_status()['had_fetch_error'])
+        self.assertEqual(getir.get_last_getir_status()['restaurant_list_failures'], 0)
+
+    def test_arama_girisi_durumu_sifirlar(self):
+        # search_dish_in_city_getir onceki aramadan kalan hata bayragini
+        # tasimamali. Gercek agi tetiklememek icin get_restaurants'i
+        # bos sonuc donecek sekilde degistiriyoruz.
+        getir._mark_restaurant_list_failure()
+        self.assertTrue(getir.get_last_getir_status()['had_fetch_error'])
+
+        original = getir.get_restaurants
+        getir.get_restaurants = lambda *a, **k: {'data': {'items': []}}
+        try:
+            getir.search_dish_in_city_getir('istanbul', 'lahmacun', max_stores=5)
+        finally:
+            getir.get_restaurants = original
+
+        self.assertFalse(getir.get_last_getir_status()['had_fetch_error'])
+
+    def test_restaurant_listesi_hata_verirse_isaretlenir_ve_cokmez(self):
+        original = getir.get_restaurants
+        getir.get_restaurants = lambda *a, **k: (_ for _ in ()).throw(
+            getir.requests.RequestException('bagli degil')
+        )
+        try:
+            result = getir.search_dish_in_city_getir('istanbul', 'lahmacun', max_stores=5)
+        finally:
+            getir.get_restaurants = original
+
+        self.assertEqual(result, [])
+        status = getir.get_last_getir_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertGreaterEqual(status['restaurant_list_failures'], 1)
+
+
 if __name__ == '__main__':
     unittest.main()

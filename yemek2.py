@@ -21,6 +21,7 @@ from providers.trendyol_provider import (
     search_dish_in_city_trendyol,
 )
 from providers.getir_provider import (
+    get_last_getir_status,
     search_dish_in_city_getir,
 )
 from providers.yemeksepeti_provider import (
@@ -379,6 +380,10 @@ def search_with_args(args):
     migros_failed = bool(platform_results.get('errors', {}).get('migros'))
     migros_fetch_warning = bool(migros_status.get('had_fetch_error'))
 
+    getir_status = get_last_getir_status() if run_getir else {}
+    getir_failed = bool(platform_results.get('errors', {}).get('getir'))
+    getir_fetch_warning = bool(getir_status.get('had_fetch_error'))
+
     if run_migros:
         if len(migros_results) == 0 and (migros_failed or migros_fetch_warning):
             print('    [WARN] Migros aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
@@ -387,7 +392,10 @@ def search_with_args(args):
     if run_trendyol:
         print(f"    [OK] Trendyol: {len(trendyol_results)} sonuc")
     if run_getir:
-        print(f"    [OK] Getir: {len(getir_results)} sonuc")
+        if len(getir_results) == 0 and (getir_failed or getir_fetch_warning):
+            print('    [WARN] Getir aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
+        else:
+            print(f"    [OK] Getir: {len(getir_results)} sonuc")
     if need_yemeksepeti:
         print(f"    [OK] Yemeksepeti: {len(yemeksepeti_results)} sonuc")
 

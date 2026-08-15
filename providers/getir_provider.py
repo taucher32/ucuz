@@ -22,6 +22,36 @@ GETIR_HEADERS = {
 REQUEST_TIMEOUT_SECONDS = 20
 REQUEST_RETRIES = 1
 
+# Migros provider'indaki _LAST_MIGROS_STATUS deseninin ayni. Hatalar
+# eskiden sadece print() ile konsola yaziliyordu, cagirana hic yansimiyordu;
+# yemek_mobil/service.py "Migros tarafinda eksik veri olabilir" uyarisini
+# uretebiliyordu ama Getir icin karsiligi yoktu.
+_LAST_GETIR_STATUS = {
+    'had_fetch_error': False,
+    'restaurant_list_failures': 0,
+    'detail_failures': 0,
+}
+
+
+def _reset_getir_status():
+    _LAST_GETIR_STATUS['had_fetch_error'] = False
+    _LAST_GETIR_STATUS['restaurant_list_failures'] = 0
+    _LAST_GETIR_STATUS['detail_failures'] = 0
+
+
+def _mark_restaurant_list_failure():
+    _LAST_GETIR_STATUS['had_fetch_error'] = True
+    _LAST_GETIR_STATUS['restaurant_list_failures'] += 1
+
+
+def _mark_detail_failure():
+    _LAST_GETIR_STATUS['had_fetch_error'] = True
+    _LAST_GETIR_STATUS['detail_failures'] += 1
+
+
+def get_last_getir_status():
+    return dict(_LAST_GETIR_STATUS)
+
 GETIR_CITY_COORDS = {
     slug: {'lat': coords['lat'], 'lon': coords['lng']}
     for slug, coords in COMMON_CITY_COORDS.items()
@@ -306,10 +336,15 @@ def search_getir_by_coords(lat, lon, query, max_stores=300):
             payload = get_restaurants(lat, lon, skip=seen, limit=min(limit, max_stores - seen))
         except (requests.RequestException, ValueError) as e:
             print(f"    [WARN] Getir restoran listesi alinamadi: {e}")
+            _mark_restaurant_list_failure()
             break
 
         items = _extract_restaurant_items(payload)
         if not items:
+            # Failure olarak isaretlenmiyor: bu, sayfalamanin normal sonu
+            # (o bolgede gercekten baska restoran yok) ile beklenmedik/bos
+            # sema arasinda ayrim yapamiyor. Migros da ayni disiplini
+            # uyguluyor - yalniz gercek istek istisnalarinda isaretliyor.
             print(f"    [DEBUG] Getir API response: {str(payload)[:200]}...")
             break
 
@@ -330,6 +365,7 @@ def search_getir_by_coords(lat, lon, query, max_stores=300):
             detail = get_restaurant_detail(restaurant_id)
         except (requests.RequestException, ValueError) as e:
             print(f"    [WARN] Getir restoran detayi alinamadi ({restaurant_id}): {e}")
+            _mark_detail_failure()
             return []
 
         matched = []
@@ -367,12 +403,14 @@ def search_getir_by_coords(lat, lon, query, max_stores=300):
                 results.extend(future.result())
             except Exception as e:
                 print(f"    [WARN] Getir paralel islem hatasi: {e}")
+                _mark_detail_failure()
                 continue
 
     return _dedupe_results(results)
 
 
 def search_dish_in_city_getir(city_slug, query, max_stores=300):
+    _reset_getir_status()
     all_results = []
     for coords in _candidate_coords(city_slug):
         rows = search_getir_by_coords(

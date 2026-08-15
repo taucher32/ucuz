@@ -7,6 +7,7 @@ from yemek2 import (
     _run_platform_searches,
     find_trendyol_city_id,
     get_city_list,
+    get_last_getir_status,
     get_last_migros_status,
     get_trendyol_cities,
     normalize_text,
@@ -120,6 +121,7 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
     }
 
     migros_status = get_last_migros_status() if run_migros else {}
+    getir_status = get_last_getir_status() if run_getir else {}
     warns = []
     if selected == "all":
         if not run_migros:
@@ -128,6 +130,8 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
             warns.append("Trendyol atlanıyor")
     if migros_status.get("had_fetch_error"):
         warns.append("Migros tarafında eksik veri olabilir")
+    if getir_status.get("had_fetch_error"):
+        warns.append("Getir tarafında eksik veri olabilir")
 
     payload = {
         "grouped": grouped,
