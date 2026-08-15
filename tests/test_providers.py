@@ -376,6 +376,22 @@ class TestYemeksepetiFetchStatus(unittest.TestCase):
         self.assertEqual(result, [])
         self.assertFalse(yemeksepeti.get_last_yemeksepeti_status()['had_fetch_error'])
 
+    def test_bloklanmis_bos_sonuc_cachelenmez(self):
+        # Canli testte bulundu (2026-08-16): bloklanma sonucu 2 saatlik
+        # cache'e yazilirsa sonraki cagri cache-hit yoluna girer, uyari
+        # bir daha hic uretilmez. _should_cache_vendor_records bunu engeller.
+        yemeksepeti._mark_possibly_blocked()
+        self.assertFalse(yemeksepeti._should_cache_vendor_records([]))
+
+    def test_normal_bos_sonuc_cachelenir(self):
+        # had_fetch_error yoksa bos sonuc "o sehirde gercekten yok" demektir,
+        # cachelenmesi dogrudur.
+        self.assertTrue(yemeksepeti._should_cache_vendor_records([]))
+
+    def test_dolu_sonuc_her_zaman_cachelenir(self):
+        yemeksepeti._mark_possibly_blocked()
+        self.assertTrue(yemeksepeti._should_cache_vendor_records([{'x': 1}]))
+
 
 if __name__ == '__main__':
     unittest.main()

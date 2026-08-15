@@ -131,6 +131,15 @@ def _mark_possibly_blocked():
 def get_last_yemeksepeti_status():
     return dict(_LAST_YEMEKSEPETI_STATUS)
 
+
+def _should_cache_vendor_records(vendor_records):
+    """Muhtemelen bloklanmis (0 kayit + had_fetch_error) sonucu cache'lemeyiz.
+
+    Aksi halde bir sonraki cagri cache-hit yoluna girer, _mark_possibly_blocked()
+    hic calismaz ve get_last_yemeksepeti_status() 2 saat boyunca "sorun yok" der -
+    halbuki veri hala eksik. Canli testte gozlemlendi (2026-08-16)."""
+    return bool(vendor_records) or not _LAST_YEMEKSEPETI_STATUS['had_fetch_error']
+
 # Şehirlere ait semt/mahalle/ilçe adları — sitemap slug eşleştirmesi için.
 # Vendor API city_filter zaten yanlış şehirleri eliyor, buradaki amaç
 # rastgele sitemap seçimi yerine hedef şehre yakın URL havuzu oluşturmak.
@@ -637,9 +646,11 @@ def search_dish_in_city_yemeksepeti(
         else:
             vendor_records = _run()
 
-        # Cache'e kaydet
-        _vendor_cache[ys_city] = (vendor_records, now)
-        print(f'  [YemekSepeti] {len(vendor_records)} restoran cache\'lendi ({ys_city}, 2 saat)')
+        if _should_cache_vendor_records(vendor_records):
+            _vendor_cache[ys_city] = (vendor_records, now)
+            print(f'  [YemekSepeti] {len(vendor_records)} restoran cache\'lendi ({ys_city}, 2 saat)')
+        else:
+            print(f'  [YemekSepeti] Bloklanmis olabilecek sonuc cache\'lenmedi ({ys_city}), bir sonraki arama yeniden dener')
 
     # Query filtresi ve dedupe
     results = _apply_query_filter(vendor_records, query)
