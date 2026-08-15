@@ -9,6 +9,7 @@ from yemek2 import (
     get_city_list,
     get_last_getir_status,
     get_last_migros_status,
+    get_last_tiklagelsin_status,
     get_last_trendyol_status,
     get_last_yemeksepeti_status,
     get_trendyol_cities,
@@ -26,6 +27,7 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
     need_trendyol = selected in ("all", "trendyol")
     need_getir = selected in ("all", "getir")
     need_yemeksepeti = selected in ("all", "yemeksepeti")
+    need_tiklagelsin = selected in ("all", "tiklagelsin")
     run_migros = need_migros
     run_trendyol = need_trendyol
     run_getir = need_getir
@@ -88,16 +90,18 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
         trendyol_city_id=trendyol_city_id if run_trendyol else None,
         getir_city=req.city if run_getir else None,
         yemeksepeti_city=req.city if need_yemeksepeti else None,
+        tiklagelsin_city=req.city if need_tiklagelsin else None,
         max_stores=req.max_stores,
         use_migros_parallel=req.migros_parallel,
     )
 
-    grouped = {"migros": [], "trendyol": [], "getir": [], "yemeksepeti": []}
+    grouped = {"migros": [], "trendyol": [], "getir": [], "yemeksepeti": [], "tiklagelsin": []}
     platform_flags = {
         "migros": run_migros,
         "trendyol": run_trendyol,
         "getir": run_getir,
         "yemeksepeti": need_yemeksepeti,
+        "tiklagelsin": need_tiklagelsin,
     }
     for key in grouped.keys():
         if not platform_flags.get(key, False):
@@ -109,23 +113,26 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
             rows = [x for x in rows if _has_visible_price(x)]
         grouped[key] = sort_results(rows, req.sort_by)
 
-    all_rows = grouped["migros"] + grouped["trendyol"] + grouped["getir"] + grouped["yemeksepeti"]
+    all_rows = grouped["migros"] + grouped["trendyol"] + grouped["getir"] + grouped["yemeksepeti"] + grouped["tiklagelsin"]
     counts = {
         "migros": len(grouped["migros"]),
         "trendyol": len(grouped["trendyol"]),
         "getir": len(grouped["getir"]),
         "yemeksepeti": len(grouped["yemeksepeti"]),
+        "tiklagelsin": len(grouped["tiklagelsin"]),
         "total": len(all_rows),
         "migros_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["migros"] if r.get('store_id') or r.get('store_title')}),
         "trendyol_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["trendyol"] if r.get('store_id') or r.get('store_title')}),
         "getir_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["getir"] if r.get('store_id') or r.get('store_title')}),
         "yemeksepeti_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["yemeksepeti"] if r.get('store_id') or r.get('store_title')}),
+        "tiklagelsin_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["tiklagelsin"] if r.get('store_id') or r.get('store_title')}),
     }
 
     migros_status = get_last_migros_status() if run_migros else {}
     getir_status = get_last_getir_status() if run_getir else {}
     trendyol_status = get_last_trendyol_status() if run_trendyol else {}
     yemeksepeti_status = get_last_yemeksepeti_status() if need_yemeksepeti else {}
+    tiklagelsin_status = get_last_tiklagelsin_status() if need_tiklagelsin else {}
     warns = []
     if selected == "all":
         if not run_migros:
@@ -140,6 +147,8 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
         warns.append("Trendyol tarafında eksik veri olabilir")
     if yemeksepeti_status.get("had_fetch_error"):
         warns.append("Yemeksepeti tarafında eksik veri olabilir (site erişimi bloklamış olabilir)")
+    if tiklagelsin_status.get("had_fetch_error"):
+        warns.append("Tıkla Gelsin tarafında eksik veri olabilir")
 
     payload = {
         "grouped": grouped,

@@ -1,8 +1,8 @@
 ﻿# Ucuz Mobil Surum
 
-Migros Yemek, Trendyol GO, Getir Yemek ve Yemeksepeti uzerinde yemek/urun
-fiyatlarini karsilastiran bir sistem. Python cekirdek + FastAPI backend +
-Flutter istemci.
+Migros Yemek, Trendyol GO, Getir Yemek, Yemeksepeti ve Tıkla Gelsin
+uzerinde yemek/urun fiyatlarini karsilastiran bir sistem. Python cekirdek +
+FastAPI backend + Flutter istemci.
 
 > **Kapsam:** Bu proje platformlarin belgelenmemis ic uc noktalarini cagirir
 > ve en az iki platformun kullanim kosullariyla celisir. Kisisel kullanim,
@@ -60,7 +60,7 @@ yansitmiyordu.
 
 ### Yontem
 
-Proje, dort platformun **resmi olarak belgelenmemis, tuketici uygulamalarinin
+Proje, bes platformun **resmi olarak belgelenmemis, tuketici uygulamalarinin
 kullandigi ic uc noktalarini** cagirir:
 
 | Platform | Yontem |
@@ -69,12 +69,24 @@ kullandigi ic uc noktalarini** cagirir:
 | Trendyol GO | `api.tgoapis.com/...` dahili REST |
 | Getir | `food-client-api-gateway.getirapi.com/...` dahili REST |
 | Yemeksepeti | sitemap + `tr.fd-api.com` vendor API, **Playwright** (stealth yok) |
+| Tıkla Gelsin | sitemap + `api.tiklagelsin.com` REST, **istisna: asagiya bakin** |
 
-Resmi satici/partner API anahtari kullanilmaz; ozel `authorization`, `x-agent`
-veya cihaz imzasi basliklari eklenmez. Bu kural korunuyor ve yeni provider'lar
-icin de gecerlidir.
+Resmi satici/partner API anahtari kullanilmaz. Dort platform icin ozel
+`authorization`, `x-agent` veya cihaz imzasi basligi da eklenmez. Bu kural
+yeni provider'lar icin **varsayilan** olarak gecerlidir.
 
-**Ancak bu, "tamamen kamuya acik akislar" demek degildir:**
+**Tıkla Gelsin — bilincli tek istisna (2026-08-16):** Bu platformun veri
+API'si `Authorization: Bearer <token>` ve bir `deviceUniqueId` gerektiriyor.
+Token, `POST /tg/user/api/v1/auth/generate-public-token` ile **kimlik
+dogrulamasiz** aliniyor; JWT payload'inda yalnizca verilen cihaz kimligi ve
+son kullanma tarihi var, kullanici/hesap/satici bilgisi yok — yani gizli
+bir satici/partner anahtari degil, anonim bir oturum jetonu. Yine de bu,
+yukaridaki "ozel authorization basligi eklenmez" kuralinin **birebir
+karsiligi**; kural bu tek platform icin bilerek gevsetildi. Tam gerekce,
+dogrulama adimlari ve alternatiflerin degerlendirmesi:
+`arastirma_tiklagelsin.md` (yerel, depoya dahil degil — bkz. `.gitignore`).
+
+**Bu, hicbir platform icin "tamamen kamuya acik akislar" demek degildir:**
 
 - Cagrilan uc noktalar belgelenmis kamu API'leri degil, uygulamalarin ic
   cagrilaridir.
@@ -86,8 +98,8 @@ icin de gecerlidir.
 
 ### Platformlarin kullanim kosullari
 
-Dort platformun kosullari incelendi. Ozet (hukuki tavsiye degil, metinlerin
-olgusal ozeti; tarih 2026-08-15):
+Bes platformun kosullari incelendi. Ozet (hukuki tavsiye degil, metinlerin
+olgusal ozeti; tarih 2026-08-15/16):
 
 - **Migros** — en kisitlayici. Kullanim Kosullari `"deep-link"`,
   `"page-scrape"`, `"robot"`, `"spider"` ve "diger otomatik cihaz, program,
@@ -99,6 +111,14 @@ olgusal ozeti; tarih 2026-08-15):
 - **Trendyol** — acik robot/scrape yasagi bulunamadi; jenerik telif maddesi
   var. Provider'in cagirdigi Trendyol GO icin ayri bir sozlesme bulunamadi.
 - **Yemeksepeti** — kosul metnine erisilemedi (otomatik erisim bloklu).
+- **Tıkla Gelsin** — genel bir "Kullanim Kosullari" belgesi yayimlanmamis.
+  Bulunan tek sozlesmesel belge bir **uyelik** sozlesmesi ("Tıkla Gelsin
+  Üyelik Kullanıcı Sözleşmesi") ve "Ata Express tarafından belirlenen
+  şekil dışında ve/veya yetkisiz şekilde ulaşmamayı" ve "izin almadan
+  ...ticari veya reklam amacıyla kullanmamayı" iceriyor. Kapsami tartismali:
+  metin kayitli **uyeleri** bagliyor gibi okunuyor, bu provider ise uye
+  olmuyor. `robots.txt` (`api.tiklagelsin.com`) `*` icin `Allow: /` diyor,
+  engel degil. Detay: `arastirma_tiklagelsin.md`.
 
 Yani **bu projenin yaptigi is, en az iki platformun kullanim kosullariyla
 celisiyor.** Bunu bilerek belirtiyoruz.
@@ -121,9 +141,14 @@ Kullanmayi dusunuyorsaniz:
 
 - Sonuc semasina `'price_unit': 'major'` veya `'minor'` mutlaka konmalidir
   (bkz. `yemek2._normalize_price_value` uyarisi).
-- Gizli/ayricalikli kimlik dogrulama basliklari eklenmez.
+- Gizli/ayricalikli kimlik dogrulama basliklari **varsayilan olarak**
+  eklenmez. Tıkla Gelsin bilincli tek istisna (yukariya bakin); yeni bir
+  istisna gerekiyorsa ayni acikliktaki gerekce burada belgelenmeli, sessizce
+  eklenmemeli.
 - Hedef platformun `robots.txt` ve kullanim kosullari once okunmalidir;
   bulgular `arastirma_*.md` olarak yerel tutulur.
+- Fetch hatalari `get_last_<platform>_status()` deseniyle disariya
+  yansitilmali (bkz. `providers/migros_provider.py`), sessizce yutulmamali.
 
 ## HTTP Debug
 

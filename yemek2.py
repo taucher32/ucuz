@@ -29,6 +29,10 @@ from providers.yemeksepeti_provider import (
     get_last_yemeksepeti_status,
     search_dish_in_city_yemeksepeti,
 )
+from providers.tiklagelsin_provider import (
+    get_last_tiklagelsin_status,
+    search_dish_in_city_tiklagelsin,
+)
 from config import CACHE_TTL
 from utils import get_cached as shared_get_cached, clear_cache as shared_clear_cache, resolve_city_slug, write_search_log, setup_logger
 
@@ -91,11 +95,18 @@ def _search_yemeksepeti(city, query, max_stores):
     return search_dish_in_city_yemeksepeti(city, query, max_stores=max_stores)
 
 
+def _search_tiklagelsin(city, query, max_stores):
+    return search_dish_in_city_tiklagelsin(city, query, max_stores=max_stores)
+
+
 PLATFORM_TIMEOUT_SECONDS = {
     'migros': 140,
     'trendyol': 55,
     'getir': 70,
     'yemeksepeti': 150,
+    # Magaza basina ~0.6s (detail+catalog), 8 paralel; Getir ile Yemeksepeti
+    # arasi. Bkz. arastirma_tiklagelsin.md §7.2.
+    'tiklagelsin': 90,
 }
 PLATFORM_RETRY_COUNT = 1
 
@@ -130,6 +141,7 @@ def _run_platform_searches(
     trendyol_city_id=None,
     getir_city=None,
     yemeksepeti_city=None,
+    tiklagelsin_city=None,
     max_stores=500,
     use_migros_parallel=False,
 ):
@@ -147,7 +159,10 @@ def _run_platform_searches(
     if selected_platform in ('all', 'yemeksepeti') and yemeksepeti_city:
         _ys_city = yemeksepeti_city
         jobs.append(('yemeksepeti', lambda: _search_yemeksepeti(_ys_city, query, max_stores)))
-    results = {'migros': [], 'trendyol': [], 'getir': [], 'yemeksepeti': [], 'errors': {}}
+    if selected_platform in ('all', 'tiklagelsin') and tiklagelsin_city:
+        _tg_city = tiklagelsin_city
+        jobs.append(('tiklagelsin', lambda: _search_tiklagelsin(_tg_city, query, max_stores)))
+    results = {'migros': [], 'trendyol': [], 'getir': [], 'yemeksepeti': [], 'tiklagelsin': [], 'errors': {}}
     if not jobs:
         return results
 
@@ -361,6 +376,7 @@ def search_with_args(args):
     print('[*] Platformlarda paralel araniyor...')
 
     need_yemeksepeti = selected in ('all', 'yemeksepeti')
+    need_tiklagelsin = selected in ('all', 'tiklagelsin')
 
     platform_results = _run_platform_searches(
         query=args.query,
@@ -369,6 +385,7 @@ def search_with_args(args):
         trendyol_city_id=trendyol_city_id if run_trendyol else None,
         getir_city=args.city if run_getir else None,
         yemeksepeti_city=args.city if need_yemeksepeti else None,
+        tiklagelsin_city=args.city if need_tiklagelsin else None,
         max_stores=args.max_stores,
         use_migros_parallel=args.parallel,
     )
@@ -377,6 +394,7 @@ def search_with_args(args):
     trendyol_results = platform_results['trendyol']
     getir_results = platform_results['getir']
     yemeksepeti_results = platform_results['yemeksepeti']
+    tiklagelsin_results = platform_results['tiklagelsin']
 
     migros_status = get_last_migros_status() if run_migros else {}
     migros_failed = bool(platform_results.get('errors', {}).get('migros'))
@@ -393,6 +411,10 @@ def search_with_args(args):
     yemeksepeti_status = get_last_yemeksepeti_status() if need_yemeksepeti else {}
     yemeksepeti_failed = bool(platform_results.get('errors', {}).get('yemeksepeti'))
     yemeksepeti_fetch_warning = bool(yemeksepeti_status.get('had_fetch_error'))
+
+    tiklagelsin_status = get_last_tiklagelsin_status() if need_tiklagelsin else {}
+    tiklagelsin_failed = bool(platform_results.get('errors', {}).get('tiklagelsin'))
+    tiklagelsin_fetch_warning = bool(tiklagelsin_status.get('had_fetch_error'))
 
     if run_migros:
         if len(migros_results) == 0 and (migros_failed or migros_fetch_warning):
@@ -414,6 +436,11 @@ def search_with_args(args):
             print('    [WARN] Yemeksepeti aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
         else:
             print(f"    [OK] Yemeksepeti: {len(yemeksepeti_results)} sonuc")
+    if need_tiklagelsin:
+        if len(tiklagelsin_results) == 0 and (tiklagelsin_failed or tiklagelsin_fetch_warning):
+            print('    [WARN] Tikla Gelsin aramasi timeout/fetch hatasi nedeniyle eksik olabilir')
+        else:
+            print(f"    [OK] Tikla Gelsin: {len(tiklagelsin_results)} sonuc")
 
     platform_groups = []
     if run_migros:
@@ -424,6 +451,8 @@ def search_with_args(args):
         platform_groups.append(('Getir Yemek', getir_results))
     if need_yemeksepeti:
         platform_groups.append(('Yemeksepeti', yemeksepeti_results))
+    if need_tiklagelsin:
+        platform_groups.append(('Tikla Gelsin', tiklagelsin_results))
 
     prepared_groups = []
     total_count = 0
@@ -436,7 +465,7 @@ def search_with_args(args):
         prepared_groups.append((platform_name, items))
         total_count += len(items)
 
-    grouped = {"migros": [], "trendyol": [], "getir": [], "yemeksepeti": []}
+    grouped = {"migros": [], "trendyol": [], "getir": [], "yemeksepeti": [], "tiklagelsin": []}
     prepared_map = {name: items for name, items in prepared_groups}
     if run_migros:
         grouped["migros"] = prepared_map.get('Migros Yemek', [])
@@ -446,18 +475,22 @@ def search_with_args(args):
         grouped["getir"] = prepared_map.get('Getir Yemek', [])
     if need_yemeksepeti:
         grouped["yemeksepeti"] = prepared_map.get('Yemeksepeti', [])
+    if need_tiklagelsin:
+        grouped["tiklagelsin"] = prepared_map.get('Tikla Gelsin', [])
 
-    all_rows = grouped["migros"] + grouped["trendyol"] + grouped["getir"] + grouped["yemeksepeti"]
+    all_rows = grouped["migros"] + grouped["trendyol"] + grouped["getir"] + grouped["yemeksepeti"] + grouped["tiklagelsin"]
     counts = {
         "migros": len(grouped["migros"]),
         "trendyol": len(grouped["trendyol"]),
         "getir": len(grouped["getir"]),
         "yemeksepeti": len(grouped["yemeksepeti"]),
+        "tiklagelsin": len(grouped["tiklagelsin"]),
         "total": len(all_rows),
         "migros_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["migros"] if r.get('store_id') or r.get('store_title')}),
         "trendyol_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["trendyol"] if r.get('store_id') or r.get('store_title')}),
         "getir_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["getir"] if r.get('store_id') or r.get('store_title')}),
         "yemeksepeti_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["yemeksepeti"] if r.get('store_id') or r.get('store_title')}),
+        "tiklagelsin_stores": len({r.get('store_id') or r.get('store_title') for r in grouped["tiklagelsin"] if r.get('store_id') or r.get('store_title')}),
     }
 
     payload = {"grouped": grouped, "all": all_rows, "counts": counts, "warn": ""}
@@ -538,7 +571,7 @@ Ornekler:
         '--platform',
         type=str,
         default='all',
-        choices=['all', 'migros', 'trendyol', 'getir', 'yemeksepeti'],
+        choices=['all', 'migros', 'trendyol', 'getir', 'yemeksepeti', 'tiklagelsin'],
         help='Arama yapilacak platform secimi'
     )
 

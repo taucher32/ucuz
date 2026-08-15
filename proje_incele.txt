@@ -1,10 +1,11 @@
 UCUZ PROJESI INCELEME NOTLARI
 Ilk yazim: 2026-03-31
-Son guncelleme: 2026-08-12
+Son guncelleme: 2026-08-16
 
 1. PROJENIN GENEL AMACI
-- Bu proje, Migros Yemek, Trendyol Go, Getir Yemek ve Yemeksepeti kaynaklarindan
-  yemek/urun arayip fiyat karsilastirmasi yapan bir sistem.
+- Bu proje, Migros Yemek, Trendyol Go, Getir Yemek, Yemeksepeti ve
+  Tıkla Gelsin kaynaklarindan yemek/urun arayip fiyat karsilastirmasi
+  yapan bir sistem.
 - Sistem 3 ana katmandan olusuyor:
   1. Python cekirdek arama ve provider katmani
   2. FastAPI ile sunulan mobil/backend API katmani
@@ -20,7 +21,8 @@ Python tarafi:
 - pydantic: request/response model dogrulamasi (fastapi ile gelir)
 - starlette.concurrency.run_in_threadpool: bloklayan scraping islerini threadpool icinde calistirma
 - supabase: Supabase veritabani istemcisi
-- playwright + playwright-stealth: sadece Yemeksepeti provider'i icin, lazy import
+- playwright: Yemeksepeti provider'i icin, lazy import (playwright-stealth
+  2026-08-15'te bilincli olarak kaldirildi, bkz. asagidaki not)
 - concurrent.futures.ThreadPoolExecutor: provider bazli ve menu bazli paralel arama
 - pathlib, logging, argparse, time, os, re, unicodedata: standart kutuphaneler
 
@@ -29,10 +31,19 @@ Not (2026-08-12 guncellemesi):
   (selenium, undetected-chromedriver, PyQt5, aiohttp, beautifulsoup4,
   python-dotenv, pytest, pytest-asyncio). Bunlar ana projeden kopyalanirken
   temizlenmemisti; silindiler.
-- Kodda kullanildigi halde listede olmayan playwright-stealth eklendi.
 - Aktif omurga: requests + FastAPI + Supabase + ThreadPoolExecutor.
   Playwright yalnizca Yemeksepeti yolunda devreye giriyor ve kurulu degilse
   o provider zarif sekilde devre disi kaliyor (sistem cokmez).
+
+Not (2026-08-15 guncellemesi):
+- playwright-stealth kaldirildi. Yemeksepeti'nin otomatik erisimi teknik
+  olarak blokladigi canli testte gorulmustu; proje bunu aktif olarak asmayi
+  birakti. Bloklanirsa provider bos doner + konsola aciklayici uyari basar.
+  Detay: README.md "Bu Proje Ne Yapiyor - ve Sinirlari".
+
+Not (2026-08-16 guncellemesi):
+- Tıkla Gelsin 5. provider olarak eklendi (bkz. §3, §6). Yeni bagimlilik
+  gerektirmiyor - duz requests yeterli, Playwright kullanmiyor.
 
 Flutter tarafi:
 - flutter
@@ -76,10 +87,13 @@ Kok dosyalar:
   platform listesinin tek dogru kaynagidir; /options bunu kullanir.
 
 providers/:
+- common.py: paylasilan yardimcilar (normalize_text, to_float,
+  normalize_price_major, SYNONYMS, matches_query - bkz. §4.1)
 - migros_provider.py
 - trendyol_provider.py
 - getir_provider.py
 - yemeksepeti_provider.py
+- tiklagelsin_provider.py (2026-08-16 eklendi, bkz. §6)
 
 Bu provider yapisi projenin en tekrar kullanilabilir parcalarindan biri.
 Her provider:
@@ -232,9 +246,43 @@ Yemeksepeti (2026-07'de eklendi, digerlerinden en farkli olani):
   sitemap'i yeniden cekmiyor.
 - Playwright yalnizca gerektiginde ve lazy import ile devreye giriyor;
   kurulu degilse uyari basip devam ediyor, sistem cokmuyor.
-- playwright-stealth kullaniliyor.
+- playwright-stealth KULLANILMIYOR (2026-08-15'te kaldirildi, bkz. ust not).
 - price_unit: 'major'
 - En yuksek timeout bu platformda (150 sn), cunku is akisi en agir olani.
+
+Tıkla Gelsin (2026-08-16'da eklendi, Yemeksepeti/Getir melezi):
+- Uc asamali: sitemap -> store-detail (slug -> storeId+lat/lng) ->
+  get-store-catalog (tam menu+fiyat). Playwright GEREKMEZ, duz requests.
+- Sitemap'te 3800+ magaza var (TAB markalari: Burger King, Popeyes, Sbarro,
+  Arby's, Usta Dönerci, Subway TR... + ~1500 tekil marketplace restoran).
+  Sitemap URL kalibi iki farkli sekilde geliyor: TAB markalari icin
+  /restoran/{marka}/{slug}-s-{hex8}, marketplace icin
+  /restoran/{tam-isim}/-s-{hex8} (ikinci segment BOS). Regex ilk yazimda
+  bunu kacirmisti (3863 yerine 2421 eslesme); `[^/]*-s-[a-f0-9]{8}` ile
+  duzeltildi.
+- Sehir kavrami yok: API'de sehir slug'i/adi donmuyor, yalnizca magaza
+  lat/lng'si var. Sehir filtresi CITY_COORDS merkezine haversine ile
+  (varsayilan 60 km yaricap) yapiliyor - Getir'in "koordinat sehire
+  cozulur" modelinin TERSI (burada magaza koordinatindan sehre atama
+  yapiliyor).
+- **Tek istisna:** Bu platformun API'si `Authorization: Bearer <token>` +
+  `deviceUniqueId` gerektiriyor. Token kimlik dogrulamasiz alinip surec
+  boyunca bellekte tutuluyor (JWT ~1 yil gecerli). Diger dort provider'da
+  boyle bir sey yok. Gerekce ve sinirlar: README.md "Bu Proje Ne Yapiyor -
+  ve Sinirlari", arastirma_tiklagelsin.md.
+- price_unit: 'major' (kaynakta currency='TL', semaya 'TRY' cevriliyor)
+- matches_query: and / min_token_len=3 / esanlamli acik (Getir ile ayni
+  eksenler) - menu adlari uzun/tanimlayici ve fast-food esanlamlari
+  (burger/hamburger, tavuk/chicken) katalogla uyumlu.
+- Timeout: 90 sn (Getir 70 ile Yemeksepeti 150 arasi).
+- Canli dogrulama (2026-08-16): 'whopper' + istanbul + max_stores=60 ->
+  119 gercek sonuc, 3.3 sn, sifir hata. max_stores kucuk tutulursa (orn.
+  30) 3863 magazalik ulusal havuzdan rastgele secilen adaylarin bir sehre
+  dusme orani dusuk olabilir - beklenen bir olcek/kapsam durumu, hata degil.
+- ponytail notu: sehir disina dusen adaylar icin "bir daha secme" onleyen
+  bir cache yok (Yemeksepeti'nin semt-filtreli sitemap cache'i gibi).
+  Buyuk sehirlerde ayni disi-magazalar tekrar denenebilir. Yukseltme yolu
+  koddaki modul-basi yorumda belirtildi.
 
 7. BENZER PROJE YAPARKEN TEKRAR KULLANILMASI GEREKEN DESENLER
 

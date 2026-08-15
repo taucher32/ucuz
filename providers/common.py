@@ -9,9 +9,13 @@ ve matches_query() parametreleriyle ifade ediliyor:
 
     platform      mode   min_token_len   use_synonyms
     migros        or     1               True
-    trendyol      and    1               True
+    trendyol      and    3               True
     getir         and    3               True
     yemeksepeti   and    2               False
+    tiklagelsin   and    3               True
+
+(trendyol satiri 2026-08-16'da 1'den 3'e duzeltildi - trendyol_provider.py
+zaten min_token_len=3 kullaniyordu, tablo bayatlamisti.)
 """
 
 import unicodedata

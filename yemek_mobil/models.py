@@ -7,7 +7,7 @@ class SearchRequest(BaseModel):
     request_id: str | None = None
     query: str = Field(..., description="Aranacak yemek adi")
     city: str = Field(..., description="Sehir adi")
-    platform: str = Field("all", description="all|migros|trendyol|getir|yemeksepeti")
+    platform: str = Field("all", description="all|migros|trendyol|getir|yemeksepeti|tiklagelsin")
     sort_by: str = Field("price", description="price|price_desc|store|name")
     max_stores: int = Field(500, ge=1, le=2000)
     only_priced: bool = False
@@ -21,11 +21,13 @@ class SearchCounts(BaseModel):
     trendyol: int
     getir: int
     yemeksepeti: int = 0
+    tiklagelsin: int = 0
     total: int
     migros_stores: int
     trendyol_stores: int
     getir_stores: int
     yemeksepeti_stores: int = 0
+    tiklagelsin_stores: int = 0
 
 
 class SearchResponse(BaseModel):

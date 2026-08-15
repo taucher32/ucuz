@@ -19,6 +19,7 @@ from providers.common import (
 )
 import providers.getir_provider as getir
 import providers.migros_provider as migros
+import providers.tiklagelsin_provider as tiklagelsin
 import providers.trendyol_provider as trendyol
 import providers.yemeksepeti_provider as yemeksepeti
 
@@ -454,6 +455,166 @@ class TestYemeksepetiFetchStatus(unittest.TestCase):
     def test_dolu_sonuc_her_zaman_cachelenir(self):
         yemeksepeti._mark_possibly_blocked()
         self.assertTrue(yemeksepeti._should_cache_vendor_records([{'x': 1}]))
+
+
+class TestTiklagelsinHaversine(unittest.TestCase):
+    def test_ayni_nokta_sifir(self):
+        self.assertEqual(tiklagelsin._haversine_km(41.0082, 28.9784, 41.0082, 28.9784), 0.0)
+
+    def test_istanbul_ankara_bilinen_mesafe(self):
+        # Kus ucusu gercek mesafe ~350 km; genis tolerans yeterli.
+        km = tiklagelsin._haversine_km(41.0082, 28.9784, 39.9334, 32.8597)
+        self.assertAlmostEqual(km, 350, delta=15)
+
+    def test_simetrik(self):
+        a = tiklagelsin._haversine_km(41.0, 29.0, 39.9, 32.8)
+        b = tiklagelsin._haversine_km(39.9, 32.8, 41.0, 29.0)
+        self.assertAlmostEqual(a, b, places=6)
+
+
+class TestTiklagelsinMatchesQuery(unittest.TestCase):
+    def test_and_ve_esanlamli_acik(self):
+        self.assertTrue(tiklagelsin._matches_query('tavuk burger', 'Chicken Royale Burger Menu'))
+        self.assertTrue(tiklagelsin._matches_query('whopper', 'Whopper® Menü'))
+        self.assertTrue(tiklagelsin._matches_query('patates', 'King Fries'))
+
+    def test_and_biri_eksikse_eslesmez(self):
+        self.assertFalse(tiklagelsin._matches_query('tavuk burger', 'Chicken Royale Menu'))
+
+    def test_3_harf_alti_atlanir(self):
+        self.assertTrue(tiklagelsin._matches_query('ab', 'Alakasiz Urun'))
+
+
+class TestTiklagelsinParseProduct(unittest.TestCase):
+    def test_price_unit_her_zaman_major(self):
+        row = tiklagelsin._parse_product(
+            {'name': 'BK Prime', 'id': 'sid1', 'isActive': True},
+            'Popüler',
+            {'name': 'Whopper® Menü', 'productId': 'p1', 'price': 435, 'discountedPrice': None},
+            'https://store',
+        )
+        self.assertEqual(row['price_unit'], 'major')
+        self.assertEqual(row['price'], 435.0)
+        self.assertEqual(row['currency'], 'TRY')  # kaynakta 'TL', semaya cevrilir
+        self.assertEqual(row['site'], 'Tıkla Gelsin')
+        self.assertEqual(row['source_type'], 'menu_item')
+
+    def test_indirim_fiyattan_kucukse_korunur(self):
+        row = tiklagelsin._parse_product(
+            {'name': 'X', 'id': 's1'}, 'Kat',
+            {'name': 'Y', 'price': 100, 'discountedPrice': 80}, 'url',
+        )
+        self.assertEqual(row['discounted'], 80.0)
+
+    def test_indirim_fiyattan_kucuk_degilse_sifirlanir(self):
+        row = tiklagelsin._parse_product(
+            {'name': 'X', 'id': 's1'}, 'Kat',
+            {'name': 'Y', 'price': 100, 'discountedPrice': 100}, 'url',
+        )
+        self.assertEqual(row['discounted'], 0.0)
+
+    def test_discounted_none_ise_sifir(self):
+        row = tiklagelsin._parse_product(
+            {'name': 'X', 'id': 's1'}, 'Kat',
+            {'name': 'Y', 'price': 100, 'discountedPrice': None}, 'url',
+        )
+        self.assertEqual(row['discounted'], 0.0)
+
+    def test_in_stock_store_isactive_yansitir(self):
+        row_active = tiklagelsin._parse_product({'id': 's1', 'isActive': True}, 'K', {'name': 'Y', 'price': 1}, 'u')
+        row_inactive = tiklagelsin._parse_product({'id': 's1', 'isActive': False}, 'K', {'name': 'Y', 'price': 1}, 'u')
+        self.assertTrue(row_active['in_stock'])
+        self.assertFalse(row_inactive['in_stock'])
+
+
+class TestTiklagelsinFetchStatus(unittest.TestCase):
+    """Diger dort provider ile ayni desen: sitemap/detail/catalog hatalari
+    sessizce yutulmuyor, get_last_tiklagelsin_status() ile disariya yansiyor."""
+
+    def setUp(self):
+        tiklagelsin._reset_tiklagelsin_status()
+        self.addCleanup(tiklagelsin._reset_tiklagelsin_status)
+
+    def test_reset_sifirlar(self):
+        tiklagelsin._mark_sitemap_failure()
+        tiklagelsin._mark_detail_failure()
+        tiklagelsin._mark_catalog_failure()
+        tiklagelsin._reset_tiklagelsin_status()
+        self.assertEqual(
+            tiklagelsin.get_last_tiklagelsin_status(),
+            {
+                'had_fetch_error': False,
+                'sitemap_failures': 0,
+                'detail_failures': 0,
+                'catalog_failures': 0,
+            },
+        )
+
+    def test_her_hata_turu_ayri_sayilir(self):
+        tiklagelsin._mark_detail_failure()
+        tiklagelsin._mark_detail_failure()
+        tiklagelsin._mark_catalog_failure()
+        status = tiklagelsin.get_last_tiklagelsin_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['detail_failures'], 2)
+        self.assertEqual(status['catalog_failures'], 1)
+        self.assertEqual(status['sitemap_failures'], 0)
+
+    def test_hata_yoksa_bayrak_kalkmaz(self):
+        self.assertFalse(tiklagelsin.get_last_tiklagelsin_status()['had_fetch_error'])
+
+    def test_get_last_status_kopya_dondurur(self):
+        status = tiklagelsin.get_last_tiklagelsin_status()
+        status['had_fetch_error'] = True
+        self.assertFalse(tiklagelsin.get_last_tiklagelsin_status()['had_fetch_error'])
+
+    def test_bilinmeyen_sehir_ag_kullanmadan_bos_doner(self):
+        original = tiklagelsin._get_sitemap_pairs
+        tiklagelsin._get_sitemap_pairs = lambda: (_ for _ in ()).throw(
+            AssertionError('bilinmeyen sehirde sitemap hic cekilmemeli')
+        )
+        try:
+            result = tiklagelsin.search_dish_in_city_tiklagelsin('bilinmeyen-sehir-xyz', 'whopper', max_stores=5)
+        finally:
+            tiklagelsin._get_sitemap_pairs = original
+        self.assertEqual(result, [])
+
+    def test_sitemap_bos_donerse_isaretlenir_ve_cokmez(self):
+        original = tiklagelsin._get_sitemap_pairs
+        tiklagelsin._get_sitemap_pairs = lambda: []
+        try:
+            result = tiklagelsin.search_dish_in_city_tiklagelsin('istanbul', 'whopper', max_stores=5)
+        finally:
+            tiklagelsin._get_sitemap_pairs = original
+        self.assertEqual(result, [])
+
+    def test_sehir_normalize_ve_alias_calisir(self):
+        # 'Bodrum' -> CITY_ALIASES ile 'mugla'ya duser; buyuk harf/Turkce
+        # karakter de normalize edilir. Ag'a hic cikilmadan dogrulaniyor.
+        calls = []
+        original = tiklagelsin._get_sitemap_pairs
+        tiklagelsin._get_sitemap_pairs = lambda: (calls.append(1), [])[1]
+        try:
+            tiklagelsin.search_dish_in_city_tiklagelsin('BODRUM', 'whopper', max_stores=5)
+            tiklagelsin.search_dish_in_city_tiklagelsin('İstanbul', 'whopper', max_stores=5)
+        finally:
+            tiklagelsin._get_sitemap_pairs = original
+        # Her iki sehir de CITY_COORDS/CITY_ALIASES'te taniniyor, o yuzden
+        # sitemap cagrisi ikisinde de tetiklenmeli (bilinmeyen sehirde
+        # tetiklenmeyecegini yukaridaki test zaten dogruladi).
+        self.assertEqual(len(calls), 2)
+
+
+class TestTiklagelsinPlatformListed(unittest.TestCase):
+    def test_platform_timeout_sozlugunde_var(self):
+        import yemek2
+        self.assertIn('tiklagelsin', yemek2.PLATFORM_TIMEOUT_SECONDS)
+
+    def test_options_endpoint_listeliyor(self):
+        from fastapi.testclient import TestClient
+        from yemek_mobil.app import app
+        platforms = TestClient(app).get('/options').json()['platforms']
+        self.assertIn('tiklagelsin', platforms)
 
 
 if __name__ == '__main__':
