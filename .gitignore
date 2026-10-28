@@ -30,3 +30,7 @@ arastirma_*.md
 
 # Secrets
 .env
+
+# Claude Code worktree ve SDD workspace - yerel scratch, depoya girmez
+.claude/worktrees/
+.superpowers/
