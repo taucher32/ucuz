@@ -4,7 +4,10 @@ Calistirma (proje kokunden):
     python -m unittest discover -s tests -t .
 """
 
+import asyncio
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -520,6 +523,96 @@ class TestYemeksepetiFetchStatus(unittest.TestCase):
     def test_dolu_sonuc_her_zaman_cachelenir(self):
         yemeksepeti._mark_possibly_blocked()
         self.assertTrue(yemeksepeti._should_cache_vendor_records([{'x': 1}]))
+
+
+class _FakePage:
+    """Playwright page taklidi: goto/reload hep ayni HTTP durumunu dondurur."""
+
+    def __init__(self, status):
+        self.status = status
+        self.goto_calls = 0
+        self.reload_calls = 0
+
+    async def route(self, *a, **k):
+        pass
+
+    async def unroute(self, *a, **k):
+        pass
+
+    async def wait_for_timeout(self, ms):
+        pass
+
+    async def goto(self, url, **k):
+        self.goto_calls += 1
+        return types.SimpleNamespace(status=self.status)
+
+    async def reload(self, **k):
+        self.reload_calls += 1
+        return types.SimpleNamespace(status=self.status)
+
+
+def _fake_playwright_modules(page):
+    class Ctx:
+        async def new_page(self):
+            return page
+
+    class Browser:
+        async def new_context(self, **k):
+            return Ctx()
+
+        async def close(self):
+            pass
+
+    class Chromium:
+        async def launch(self, **k):
+            return Browser()
+
+    class Manager:
+        async def __aenter__(self):
+            return types.SimpleNamespace(chromium=Chromium())
+
+        async def __aexit__(self, *exc):
+            return False
+
+    api = types.ModuleType('playwright.async_api')
+    api.async_playwright = lambda: Manager()
+    pkg = types.ModuleType('playwright')
+    pkg.async_api = api
+    return {'playwright': pkg, 'playwright.async_api': api}
+
+
+class TestYemeksepetiBotBlock(unittest.TestCase):
+    """Site bot dogrulamasi icin 403 donuyor (canli, 2026-11-04). Provider bunu
+    asmaya calismaz ama 3 deneme x 2 seed x 35 sn + 60 sn event beklemesiyle
+    dakikalarca da harcamamali: 403/429 gorunce hemen vazgecer ve isaretler."""
+
+    PAIRS = [('h811', 'a'), ('abcd', 'b')]
+
+    def setUp(self):
+        yemeksepeti._reset_yemeksepeti_status()
+        self.addCleanup(yemeksepeti._reset_yemeksepeti_status)
+
+    def _run(self, status):
+        page = _FakePage(status)
+        with mock.patch.dict(sys.modules, _fake_playwright_modules(page)),              mock.patch.object(yemeksepeti, '_BATCH_WAIT_SECONDS', 0.05):
+            records = asyncio.run(yemeksepeti._fetch_all_vendors_async(self.PAIRS, 'istanbul'))
+        return page, records
+
+    def test_403_ilk_denemede_vazgecilir_ve_isaretlenir(self):
+        for status in (403, 429):
+            yemeksepeti._reset_yemeksepeti_status()
+            page, records = self._run(status)
+            self.assertEqual(records, [])
+            self.assertEqual((page.goto_calls, page.reload_calls), (1, 0), status)
+            state = yemeksepeti.get_last_yemeksepeti_status()
+            self.assertTrue(state['had_fetch_error'])
+            self.assertEqual(state['blocked_batches'], 1)
+
+    def test_200_ise_eski_akis_surer(self):
+        page, records = self._run(200)
+        # Iki seed sayfasi da acilir, kalan 2 deneme reload ile yapilir.
+        self.assertEqual((page.goto_calls, page.reload_calls), (len(yemeksepeti._SEED_REST_URLS), 2))
+        self.assertEqual(records, [])
 
 
 class TestTiklagelsinHaversine(unittest.TestCase):

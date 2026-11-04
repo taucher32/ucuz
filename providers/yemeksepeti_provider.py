@@ -105,6 +105,17 @@ _VENDOR_PARAMS = (
 # Tek batch'te max paralel sorgu sayisi
 _BATCH_SIZE = 400
 
+# Sayfanin kendi /api/v5/vendors/ istegini tetiklemesi icin beklenen sure (sn)
+_BATCH_WAIT_SECONDS = 60
+
+# Bot dogrulamasi / rate limit. Gorulunce denemeye devam edilmez; asilmaya
+# calisilmaz (README: stealth bilincli olarak kullanilmiyor).
+_BLOCK_STATUSES = (403, 429)
+
+
+def _is_blocked_response(response):
+    return response is not None and response.status in _BLOCK_STATUSES
+
 # Sitemap'ten kac ek kod eklenir
 _DEFAULT_SITEMAP_EXTRA = 48
 
@@ -463,6 +474,7 @@ async def _fetch_all_vendors_async(
 
     all_records: List[Dict] = []
     matched_cities: Dict[str, int] = {}
+    site_blocked = False
 
     async with async_playwright() as pw:
         browser = await pw.chromium.launch(
@@ -529,35 +541,54 @@ async def _fetch_all_vendors_async(
                         for seed_url in _SEED_REST_URLS:
                             if state['done'].is_set():
                                 break
-                            await page.goto(
+                            response = await page.goto(
                                 seed_url, wait_until='networkidle', timeout=35000
                             )
+                            if _is_blocked_response(response):
+                                site_blocked = True
+                                break
                             await page.wait_for_timeout(3000)
                         opened = True
                     else:
-                        await page.reload(wait_until='networkidle', timeout=35000)
-                        await page.wait_for_timeout(3000)
+                        response = await page.reload(wait_until='networkidle', timeout=35000)
+                        if _is_blocked_response(response):
+                            site_blocked = True
+                        else:
+                            await page.wait_for_timeout(3000)
                 except Exception as e:
                     print(f'  [YemekSepeti] Sayfa hatasi (deneme {attempt + 1}): {e}')
+                if site_blocked:
+                    break
 
-            try:
-                await asyncio.wait_for(state['done'].wait(), timeout=60)
-            except asyncio.TimeoutError:
-                print(
-                    f'  [YemekSepeti] Batch {batch_start // _BATCH_SIZE + 1} timeout'
-                )
+            if not site_blocked:
+                try:
+                    await asyncio.wait_for(state['done'].wait(), timeout=_BATCH_WAIT_SECONDS)
+                except asyncio.TimeoutError:
+                    print(
+                        f'  [YemekSepeti] Batch {batch_start // _BATCH_SIZE + 1} timeout'
+                    )
 
             try:
                 await page.unroute('**/api/v5/vendors/**', handle_batch)
             except Exception:
                 pass
 
+            if site_blocked:
+                break
+
         try:
             await browser.close()
         except Exception:
             pass
 
-    if matched_cities:
+    if site_blocked:
+        print(
+            '  [YemekSepeti] UYARI: site 403/429 dondurdu (bot dogrulamasi); '
+            'denemeye devam edilmedi, stealth kullanilmiyor. '
+            'Bkz. README "Bu Proje Ne Yapiyor - ve Sinirlari".'
+        )
+        _mark_possibly_blocked()
+    elif matched_cities:
         top = sorted(matched_cities.items(), key=lambda x: -x[1])[:5]
         print(f'  [YemekSepeti] Sehir dagilimi: {dict(top)}')
     elif vendor_pairs:
