@@ -4,7 +4,10 @@ Calistirma (proje kokunden):
     python -m unittest discover -s tests -t .
 """
 
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from providers.common import (
     SYNONYMS,
@@ -394,6 +397,68 @@ class TestTrendyolFetchStatus(unittest.TestCase):
         self.assertFalse(trendyol.get_last_trendyol_status()['had_fetch_error'])
 
 
+class TestGetirApiErrorPayload(unittest.TestCase):
+    """Getir hizmet disi bolgede HTTP 200 + result.error dondurur (canli
+    dogrulandi 2026-11-04: 12 sehrin hepsinde NoNearRestaurantAvailable).
+    Bu, bos sayfalama sonundan farkli ve sessiz kalmamali."""
+
+    ERROR_PAYLOAD = {
+        'data': {},
+        'result': {'code': 13, 'error': 'NoNearRestaurantAvailableForLocationError'},
+    }
+
+    def setUp(self):
+        getir._reset_getir_status()
+        self.addCleanup(getir._reset_getir_status)
+
+    def test_result_error_fetch_hatasi_sayilir(self):
+        with mock.patch.object(getir, 'get_restaurants', return_value=self.ERROR_PAYLOAD):
+            rows = getir.search_getir_by_coords(41.0, 29.0, 'lahmacun')
+        self.assertEqual(rows, [])
+        status = getir.get_last_getir_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['restaurant_list_failures'], 1)
+
+    def test_hatasiz_bos_sayfa_hata_sayilmaz(self):
+        payload = {'data': {'restaurants': []}, 'result': {'code': 0}}
+        with mock.patch.object(getir, 'get_restaurants', return_value=payload):
+            getir.search_getir_by_coords(41.0, 29.0, 'lahmacun')
+        self.assertFalse(getir.get_last_getir_status()['had_fetch_error'])
+
+
+class TestTrendyolSearchBudget(unittest.TestCase):
+    """Eslesmeyen sorguda her koordinat noktasi 2000+ restoranlik tam tarama
+    tetikliyordu (nokta basina 5-23 sn, istanbul'da 12 nokta) ve platform
+    timeout'u (55 sn) asiliyordu; timeout sonrasi thread'ler de calismaya
+    devam ediyordu. Artik arama kendi butcesinde durur."""
+
+    def setUp(self):
+        trendyol._reset_trendyol_status()
+        self.addCleanup(trendyol._reset_trendyol_status)
+
+    def test_butce_bitince_kalan_noktalar_atlanir(self):
+        points = [{'lat': 1.0 + i, 'lng': 1.0} for i in range(5)]
+        with mock.patch.object(trendyol, 'SEARCH_BUDGET_SECONDS', 0),              mock.patch.object(trendyol, '_candidate_coords_for_city', return_value=points),              mock.patch.object(trendyol, 'search_trendyol_by_coords', return_value=[]) as search:
+            trendyol.search_dish_in_city_trendyol(None, 34, 'lahmacun', max_stores=5)
+        # Ilk nokta her zaman denenir; butce 0 oldugu icin gerisi atlanir.
+        self.assertEqual(search.call_count, 1)
+
+    def test_butce_yeterliyse_tum_noktalar_denenir(self):
+        points = [{'lat': 1.0 + i, 'lng': 1.0} for i in range(3)]
+        with mock.patch.object(trendyol, '_candidate_coords_for_city', return_value=points),              mock.patch.object(trendyol, 'search_trendyol_by_coords', return_value=[]) as search:
+            trendyol.search_dish_in_city_trendyol(None, 34, 'lahmacun', max_stores=5)
+        self.assertEqual(search.call_count, 3)
+
+    def test_tam_tarama_deadline_gecince_sayfalamayi_keser(self):
+        page = {
+            'restaurants': [{'id': 1, 'name': 'A'}],
+            'links': {'next': {'href': 'page=2&pageSize=50'}},
+        }
+        with mock.patch.object(trendyol, 'get_trendyol_restaurants_by_coords', return_value=page) as fetch:
+            trendyol.collect_all_trendyol_restaurants_by_coords(1.0, 1.0, deadline=0)
+        self.assertEqual(fetch.call_count, 1)
+
+
 class TestYemeksepetiFetchStatus(unittest.TestCase):
     """Ayni desen: bloklanma sinyali artik yalnizca print degil,
     get_last_yemeksepeti_status() ile de disariya yansiyor."""
@@ -603,6 +668,146 @@ class TestTiklagelsinFetchStatus(unittest.TestCase):
         # sitemap cagrisi ikisinde de tetiklenmeli (bilinmeyen sehirde
         # tetiklenmeyecegini yukaridaki test zaten dogruladi).
         self.assertEqual(len(calls), 2)
+
+
+class TestTiklagelsinGeoIndex(unittest.TestCase):
+    """Sitemap'te koordinat yok; eskiden her aramada ulusal havuzdan rastgele
+    300 magaza seciliyordu (~%10 kapsam, ayni sorgu farkli sonuc verirdi).
+    Artik store-detail koordinatlari kalici dizinde birikir, sehir filtresi
+    dizinden yapilir ve her arama indekslenmemis magazalardan devam eder."""
+
+    IN_CITY = (41.01, 28.98)   # istanbul merkezine yakin
+    OUT_CITY = (39.93, 32.86)  # ankara
+    PAIRS = [('brand', f'shop{i}-s-0000000{i}') for i in range(5)]  # ilk 3'u istanbul
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.coords = {slug: (self.IN_CITY if i < 3 else self.OUT_CITY)
+                       for i, (_, slug) in enumerate(self.PAIRS)}
+        self.extra_detail = {}
+        self.detail_calls = []
+        self.catalog_calls = []
+
+        def detail(brand, slug):
+            self.detail_calls.append(slug)
+            lat, lng = self.coords[slug]
+            return {'id': 'id-' + slug, 'name': 'Store ' + slug, 'latitude': lat,
+                    'longitude': lng, 'isActive': True, **self.extra_detail.get(slug, {})}
+
+        def catalog(store_id):
+            self.catalog_calls.append(store_id)
+            return {'categoriesBasedOnSalesChannel': [{'categories': [
+                {'name': 'Menu', 'products': [{'name': 'Whopper Menu', 'price': 100, 'productId': 'p1'}]}
+            ]}]}
+
+        for patcher in (
+            mock.patch.object(tiklagelsin, '_GEO_CACHE_PATH', Path(tmp.name) / 'geo.json'),
+            mock.patch.object(tiklagelsin, '_get_sitemap_pairs', return_value=list(self.PAIRS)),
+            mock.patch.object(tiklagelsin, '_fetch_store_detail', side_effect=detail),
+            mock.patch.object(tiklagelsin, '_fetch_store_catalog', side_effect=catalog),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        tiklagelsin._geo['entries'] = None
+        self.addCleanup(tiklagelsin._geo.update, entries=None)
+        tiklagelsin._reset_tiklagelsin_status()
+        self.addCleanup(tiklagelsin._reset_tiklagelsin_status)
+
+    def search(self, max_stores=300):
+        return tiklagelsin.search_dish_in_city_tiklagelsin('istanbul', 'whopper', max_stores=max_stores)
+
+    def test_katalog_yalniz_sehir_icindeki_magazalar_icin_cekilir(self):
+        rows = self.search()
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(sorted(self.catalog_calls), ['id-shop0-s-00000000', 'id-shop1-s-00000001', 'id-shop2-s-00000002'])
+
+    def test_ikinci_arama_detaylari_tekrar_cekmez(self):
+        self.search()
+        self.detail_calls.clear()
+        self.assertEqual(len(self.search()), 3)
+        self.assertEqual(self.detail_calls, [])
+
+    def test_her_arama_indekslenmemis_magazalardan_devam_eder(self):
+        for _ in range(3):
+            self.search(max_stores=2)
+        self.assertEqual(len(self.detail_calls), 5)
+        self.assertEqual(len(set(self.detail_calls)), 5)  # hicbiri tekrar cekilmedi
+        self.assertEqual(len(self.search()), 3)
+
+    def test_dizin_diske_yazilir_ve_yeniden_baslatmada_yuklenir(self):
+        self.search()
+        tiklagelsin._geo['entries'] = None  # surec yeniden basladi
+        self.detail_calls.clear()
+        self.assertEqual(len(self.search()), 3)
+        self.assertEqual(self.detail_calls, [])
+
+    def test_eski_kayit_yeniden_cekilir(self):
+        self.search()
+        for entry in tiklagelsin._geo['entries'].values():
+            entry['t'] = 0
+        self.detail_calls.clear()
+        self.search()
+        self.assertEqual(len(self.detail_calls), 5)
+
+    def test_kesif_butcesi_bitince_detay_istegi_atilmaz(self):
+        with mock.patch.object(tiklagelsin, '_DISCOVERY_BUDGET_SECONDS', 0):
+            rows = self.search()
+        self.assertEqual(self.detail_calls, [])
+        self.assertEqual(rows, [])
+
+    def test_dizine_yalniz_gerekli_alanlar_yazilir(self):
+        # store-detail yaniti magaza basina onlarca KB (canli: 900 magaza = 24 MB).
+        self.extra_detail['shop0-s-00000000'] = {'bigBlob': 'x' * 1000}
+        self.search()
+        entry = tiklagelsin._geo['entries']['brand/shop0-s-00000000']
+        self.assertLessEqual(
+            set(entry), {'id', 'name', 'latitude', 'longitude', 'isActive', 'isKKTC', 't'}
+        )
+        self.assertNotIn('bigBlob', entry)
+
+    def test_kktc_magazalari_dislanir(self):
+        self.extra_detail['shop0-s-00000000'] = {'isKKTC': True}
+        self.assertEqual(len(self.search()), 2)
+
+
+class TestTiklagelsinCatalogNotFound(unittest.TestCase):
+    """Sitemap'teki magazalarin ~%7'sinin katalogu yok: isActive=True iken
+    400 StoreCatalogNotFound doner (canli, istanbul: 268'de 19, her seferinde
+    ayni magazalar). Bu veri eksigi degil, magazanin menusu yok; hata sayilirsa
+    uyari her aramada yanar ve gercek hatalari gizler."""
+
+    def setUp(self):
+        tiklagelsin._reset_tiklagelsin_status()
+        self.addCleanup(tiklagelsin._reset_tiklagelsin_status)
+
+    @staticmethod
+    def _http_error(status, body):
+        response = tiklagelsin._requests.Response()
+        response.status_code = status
+        response._content = body.encode('utf-8')
+        return tiklagelsin._requests.HTTPError(response=response)
+
+    def _fetch(self, error):
+        with mock.patch.object(tiklagelsin, '_auth_headers', return_value={}),              mock.patch.object(tiklagelsin, 'request_json', side_effect=error):
+            return tiklagelsin._fetch_store_catalog('store-1')
+
+    def test_catalog_not_found_hata_sayilmaz(self):
+        result = self._fetch(self._http_error(400, '{"message":"StoreCatalogNotFound","code":0}'))
+        self.assertIsNone(result)
+        status = tiklagelsin.get_last_tiklagelsin_status()
+        self.assertFalse(status['had_fetch_error'])
+        self.assertEqual(status['catalog_failures'], 0)
+
+    def test_baska_400_hata_sayilir(self):
+        self._fetch(self._http_error(400, '{"message":"InvalidStoreId"}'))
+        status = tiklagelsin.get_last_tiklagelsin_status()
+        self.assertTrue(status['had_fetch_error'])
+        self.assertEqual(status['catalog_failures'], 1)
+
+    def test_sunucu_hatasi_sayilir(self):
+        self._fetch(self._http_error(500, 'StoreCatalogNotFound'))  # yalniz 400 muaf
+        self.assertEqual(tiklagelsin.get_last_tiklagelsin_status()['catalog_failures'], 1)
 
 
 class TestTiklagelsinPlatformListed(unittest.TestCase):

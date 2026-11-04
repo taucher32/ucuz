@@ -298,6 +298,11 @@ def _dedupe_results(results):
     return deduped
 
 
+def _payload_error(payload):
+    result = payload.get('result') if isinstance(payload, dict) else None
+    return result.get('error') if isinstance(result, dict) else None
+
+
 def _extract_restaurant_items(payload):
     if not isinstance(payload, dict):
         return []
@@ -341,11 +346,15 @@ def search_getir_by_coords(lat, lon, query, max_stores=300):
 
         items = _extract_restaurant_items(payload)
         if not items:
-            # Failure olarak isaretlenmiyor: bu, sayfalamanin normal sonu
-            # (o bolgede gercekten baska restoran yok) ile beklenmedik/bos
-            # sema arasinda ayrim yapamiyor. Migros da ayni disiplini
-            # uyguluyor - yalniz gercek istek istisnalarinda isaretliyor.
-            print(f"    [DEBUG] Getir API response: {str(payload)[:200]}...")
+            # Bos sayfa tek basina failure degil (sayfalama sonu ile ayirt
+            # edilemez). Ama API acikca result.error donduruyorsa (hizmet
+            # disi bolge, canli dogrulandi 2026-11-04) bu sessiz kalmamali.
+            api_error = _payload_error(payload)
+            if api_error:
+                print(f"    [WARN] Getir API hatasi: {api_error}")
+                _mark_restaurant_list_failure()
+            else:
+                print(f"    [DEBUG] Getir API response: {str(payload)[:200]}...")
             break
 
         restaurants.extend(items)

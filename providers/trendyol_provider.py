@@ -1,4 +1,5 @@
 ﻿import os
+import time
 from urllib.parse import parse_qsl
 
 import requests
@@ -34,6 +35,11 @@ def _reset_trendyol_status():
 def _mark_restaurant_fetch_failure():
     _LAST_TRENDYOL_STATUS['had_fetch_error'] = True
     _LAST_TRENDYOL_STATUS['restaurant_fetch_failures'] += 1
+
+
+# yemek2.PLATFORM_TIMEOUT_SECONDS['trendyol'] (55 sn) altinda kalmali; asilirsa
+# timeout thread'i oldurmez, tarama arka planda surer.
+SEARCH_BUDGET_SECONDS = 40
 
 
 def get_last_trendyol_status():
@@ -282,7 +288,7 @@ def get_trendyol_restaurants_by_coords(lat, lng, page=1, page_size=50, extra_par
         return {}
 
 
-def collect_all_trendyol_restaurants_by_coords(lat, lng, page_size=50, max_pages=60):
+def collect_all_trendyol_restaurants_by_coords(lat, lng, page_size=50, max_pages=60, deadline=None):
     restaurants = []
     seen_ids = set()
     stable_rounds = 0
@@ -333,6 +339,8 @@ def collect_all_trendyol_restaurants_by_coords(lat, lng, page_size=50, max_pages
         if not has_next and added_this_page < current_page_size:
             break
         if stable_rounds >= 2:
+            break
+        if deadline is not None and time.monotonic() >= deadline:
             break
 
         next_href = links.get('next', {}).get('href') if isinstance(links.get('next'), dict) else None
@@ -412,7 +420,7 @@ def _restaurant_to_fallback_result(restaurant, query, source_type='restaurant_fa
     }
 
 
-def search_trendyol_by_coords(lat, lng, query, max_stores=300):
+def search_trendyol_by_coords(lat, lng, query, max_stores=300, deadline=None):
     results = []
     page = 1
 
@@ -481,7 +489,7 @@ def search_trendyol_by_coords(lat, lng, query, max_stores=300):
         return menu_results[:max_stores]
 
     fallback_results = []
-    restaurants = collect_all_trendyol_restaurants_by_coords(lat, lng)
+    restaurants = collect_all_trendyol_restaurants_by_coords(lat, lng, deadline=deadline)
     print(f'    [INFO] Trendyol Go: {len(restaurants)} restoran tarandi')
     query_norm = _normalize_text(query)
     for restaurant in restaurants:
@@ -518,8 +526,14 @@ def search_dish_in_city_trendyol(supplier_id, city_id, query, max_stores=300):
     _reset_trendyol_status()
     _ = supplier_id
     all_results = []
-    for coords in _candidate_coords_for_city(city_id):
-        rows = search_trendyol_by_coords(coords['lat'], coords['lng'], query, max_stores=max_stores)
+    deadline = time.monotonic() + SEARCH_BUDGET_SECONDS
+    for i, coords in enumerate(_candidate_coords_for_city(city_id)):
+        if i and time.monotonic() >= deadline:
+            print('    [INFO] Trendyol Go: arama butcesi doldu, kalan noktalar atlandi')
+            break
+        rows = search_trendyol_by_coords(
+            coords['lat'], coords['lng'], query, max_stores=max_stores, deadline=deadline
+        )
         all_results.extend(rows)
         all_results = _dedupe_results(all_results)
         menu_count = sum(1 for item in all_results if item.get('source_type') == 'menu_item')

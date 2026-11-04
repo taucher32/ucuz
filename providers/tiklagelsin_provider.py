@@ -22,22 +22,29 @@ bu README'nin 'ozel authorization basligi eklenmez' kuraline istisnadir.
 Detay ve gerekce: README.md 'Bu Proje Ne Yapiyor - ve Sinirlari' ve
 arastirma_tiklagelsin.md §5.3.
 
-ponytail: sehir disina dusen (sitemap'ten secilen ama yaricap disi cikan)
-magaza kodlari icin tekrar-secilmeyi engelleyen bir "rejected pool" yok
-(Yemeksepeti'nin _semt_pair_cache'i gibi). Buyuk sehirlerde her aramada
-ayni disi-magazalar yeniden denenebilir. Yukseltme yolu: Yemeksepeti'ndeki
-semt-filtreli sitemap deseni buraya da tasinabilir.
+Koordinat dizini: sitemap'te sehir/koordinat yok, konum yalnizca store-detail'den
+gelir. Detaylar _geo dizininde (disk: .cache/tiklagelsin_geo.json, 7 gun)
+birikir; her arama en fazla max_stores yeni magazayi indeksler, sehir
+filtresi dizinden yapilir. Soguk dizinde kapsam ilk aramada ~%10'dur ve
+~10 aramada tamamlanir.
+
+ponytail: store-detail'i basarisiz/bos donen magaza dizine girmez, her
+aramada yeniden denenir (negatif cache yok). Kapali magaza kalabalik hale
+gelirse "olu kayit" isareti eklenebilir.
 """
 
+import json
 import math
+import os
 import random
 import re
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 import requests as _requests
 
-from config import CITY_ALIASES, CITY_COORDS
+from config import CACHE_DIR, CITY_ALIASES, CITY_COORDS
 from utils import request_json
 from providers.common import matches_query, normalize_text as _normalize_text, to_float as _to_float
 
@@ -81,6 +88,17 @@ DEFAULT_MAX_STORES = 300
 # gibi genis illerde bazi ilceler disinda kalabilir; bkz. modul basi
 # ponytail notu.
 _STORE_RADIUS_KM = 60
+
+# Koordinat dizini (bkz. modul basi). Kayit: 'brand/slug' -> store-detail alanlari + 't'.
+_GEO_CACHE_PATH = CACHE_DIR / 'tiklagelsin_geo.json'
+_GEO_TTL_SECONDS = 7 * 24 * 3600
+# store-detail yaniti magaza basina ~26 KB; dizine yalniz kullanilan alanlar yazilir.
+_GEO_FIELDS = ('id', 'name', 'latitude', 'longitude', 'isActive', 'isKKTC')
+# Kesif + katalog toplami yemek2.PLATFORM_TIMEOUT_SECONDS['tiklagelsin'] (90 sn)
+# altinda kalmali; asilirsa timeout thread'i oldurmez, istekler arka planda surer.
+_DISCOVERY_BUDGET_SECONDS = 30
+_SEARCH_BUDGET_SECONDS = 70
+_geo = {'entries': None}
 
 _LAST_TIKLAGELSIN_STATUS = {
     'had_fetch_error': False,
@@ -230,6 +248,11 @@ def _fetch_store_catalog(store_id):
             timeout=REQUEST_TIMEOUT_SECONDS,
         )
     except (_requests.RequestException, ValueError) as e:
+        # Katalogu olmayan magaza (sitemap'te var, menusu yok) veri eksigi
+        # degil; hata sayilirsa uyari her aramada yanar.
+        response = getattr(e, 'response', None)
+        if response is not None and response.status_code == 400 and 'StoreCatalogNotFound' in response.text:
+            return None
         _mark_catalog_failure()
         return None
     return data.get('data') if isinstance(data, dict) else None
@@ -278,28 +301,65 @@ def _parse_product(store, category_name, product, store_url):
     }
 
 
-def _process_pair(brand, slug, city_coords, query):
+def _geo_entries():
+    if _geo['entries'] is None:
+        try:
+            data = json.loads(_GEO_CACHE_PATH.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            data = {}
+        _geo['entries'] = data if isinstance(data, dict) else {}
+    return _geo['entries']
+
+
+def _save_geo():
+    try:
+        _GEO_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _GEO_CACHE_PATH.with_suffix('.tmp')
+        tmp.write_text(json.dumps(_geo_entries(), ensure_ascii=False), encoding='utf-8')
+        os.replace(tmp, _GEO_CACHE_PATH)
+    except OSError as e:
+        print(f'  [TiklaGelsin] Koordinat dizini yazilamadi: {e}')
+
+
+def _is_fresh(entry, now):
+    return isinstance(entry, dict) and now - entry.get('t', 0) < _GEO_TTL_SECONDS
+
+
+def _index_pair(brand, slug, deadline):
+    if time.monotonic() >= deadline:
+        return None
     detail = _fetch_store_detail(brand, slug)
-    if not detail or detail.get('isKKTC'):
-        return []
+    if detail:
+        entry = {k: detail[k] for k in _GEO_FIELDS if k in detail}
+        entry['t'] = time.time()
+        _geo_entries()[f'{brand}/{slug}'] = entry
+    return None
 
-    lat, lng = detail.get('latitude'), detail.get('longitude')
-    if lat is None or lng is None:
-        return []
-    if _haversine_km(city_coords['lat'], city_coords['lng'], lat, lng) > _STORE_RADIUS_KM:
-        return []
 
-    catalog = _fetch_store_catalog(detail.get('id'))
+def _search_store(key, entry, query, deadline):
+    if time.monotonic() >= deadline:
+        return []
+    catalog = _fetch_store_catalog(entry.get('id'))
     if not catalog:
         return []
+    store_url = f'https://www.tiklagelsin.com/restoran/{key}'
+    return [
+        _parse_product(entry, cat_name, product, store_url)
+        for cat_name, product in _iter_catalog_products(catalog)
+        if _matches_query(query, product.get('name', ''))
+    ]
 
-    store_url = f'https://www.tiklagelsin.com/restoran/{brand}/{slug}'
-    results = []
-    for cat_name, product in _iter_catalog_products(catalog):
-        if not _matches_query(query, product.get('name', '')):
-            continue
-        results.append(_parse_product(detail, cat_name, product, store_url))
-    return results
+
+def _run_parallel(fn, items):
+    out = []
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        futures = [executor.submit(fn, *item) for item in items]
+        for future in as_completed(futures):
+            try:
+                out.extend(future.result() or [])
+            except Exception as e:
+                print(f'  [TiklaGelsin] Paralel islem hatasi: {e}')
+    return out
 
 
 def search_dish_in_city_tiklagelsin(city_slug, query, max_stores=DEFAULT_MAX_STORES):
@@ -315,19 +375,35 @@ def search_dish_in_city_tiklagelsin(city_slug, query, max_stores=DEFAULT_MAX_STO
     if not pairs:
         return []
 
+    start = time.monotonic()
+    now = time.time()
+    index = _geo_entries()
+
+    # Adim 2: koordinati bilinmeyen magazalardan max_stores tanesini indeksle.
     random.shuffle(pairs)
-    candidates = pairs[:max_stores]
+    todo = [(b, s) for b, s in pairs if not _is_fresh(index.get(f'{b}/{s}'), now)][:max_stores]
+    if todo:
+        discovery_deadline = start + _DISCOVERY_BUDGET_SECONDS
+        _run_parallel(lambda b, s: _index_pair(b, s, discovery_deadline), todo)
+        _save_geo()
 
-    results = []
-    with ThreadPoolExecutor(max_workers=8) as executor:
-        futures = [
-            executor.submit(_process_pair, brand, slug, city_coords, query)
-            for brand, slug in candidates
-        ]
-        for future in as_completed(futures):
-            try:
-                results.extend(future.result())
-            except Exception as e:
-                print(f'  [TiklaGelsin] Paralel islem hatasi: {e}')
+    # Sehir filtresi dizinden: en yakin max_stores magaza.
+    in_city = []
+    for b, s in pairs:
+        entry = index.get(f'{b}/{s}')
+        if not _is_fresh(entry, now) or entry.get('isKKTC'):
+            continue
+        lat, lng = entry.get('latitude'), entry.get('longitude')
+        if lat is None or lng is None:
+            continue
+        dist = _haversine_km(city_coords['lat'], city_coords['lng'], lat, lng)
+        if dist <= _STORE_RADIUS_KM:
+            in_city.append((dist, f'{b}/{s}', entry))
+    in_city.sort(key=lambda item: item[0])
 
-    return results
+    # Adim 3: katalog + eslestirme.
+    search_deadline = start + _SEARCH_BUDGET_SECONDS
+    return _run_parallel(
+        lambda key, entry: _search_store(key, entry, query, search_deadline),
+        [(key, entry) for _, key, entry in in_city[:max_stores]],
+    )
