@@ -25,7 +25,7 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
     selected = req.platform
     need_migros = selected in ("all", "migros")
     need_trendyol = selected in ("all", "trendyol")
-    need_getir = selected in ("all", "getir")
+    need_getir = False  # GetirYemek kapandi / Trendyol Go'ya devroldu (getir.com/yemek -> tgoyemek.com), gercek sonuc donmuyor
     need_yemeksepeti = False  # ponytail: Yemeksepeti gecici devre disi (bot korumasi), geri almak icin: selected in ("all", "yemeksepeti")
     need_tiklagelsin = selected in ("all", "tiklagelsin")
     run_migros = need_migros
