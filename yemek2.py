@@ -8,6 +8,7 @@ Moduler versiyon
 import argparse
 import time
 import unicodedata
+from math import radians, sin, cos, asin, sqrt
 from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeoutError
 
 from providers.migros_provider import (
@@ -279,7 +280,16 @@ def _unique_store_count(items):
     return len(seen)
 
 
-def sort_results(results, sort_by='price'):
+def _haversine_km(lat1, lon1, lat2, lon2):
+    r = 6371.0
+    p1, p2 = radians(lat1), radians(lat2)
+    dphi = radians(lat2 - lat1)
+    dlmb = radians(lon2 - lon1)
+    a = sin(dphi / 2) ** 2 + cos(p1) * cos(p2) * sin(dlmb / 2) ** 2
+    return 2 * r * asin(sqrt(a))
+
+
+def sort_results(results, sort_by='price', user_lat=None, user_lon=None):
     def get_price(r):
         return _get_effective_price(r)
 
@@ -291,6 +301,15 @@ def sort_results(results, sort_by='price'):
         return sorted(results, key=lambda r: r.get('store_title', ''))
     if sort_by == 'name':
         return sorted(results, key=lambda r: r.get('product_name', ''))
+    if sort_by == 'distance' and user_lat is not None and user_lon is not None:
+        def get_distance(r):
+            lat, lon = r.get('store_lat'), r.get('store_lon')
+            if lat is None or lon is None:
+                return None
+            dist = _haversine_km(user_lat, user_lon, lat, lon)
+            r['distance_km'] = round(dist, 2)
+            return dist
+        return sorted(results, key=lambda r: (get_distance(r) is None, get_distance(r) or 0))
     return results
 
 

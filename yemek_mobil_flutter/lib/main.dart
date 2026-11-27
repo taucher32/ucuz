@@ -12,6 +12,7 @@ import 'bloc/search_event.dart';
 import 'bloc/search_state.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:geolocator/geolocator.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,12 +48,30 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   final _queryCtrl = TextEditingController();
   final _cityCtrl = TextEditingController(text: 'istanbul');
+  bool _nearMe = false;
 
   @override
   void dispose() {
     _queryCtrl.dispose();
     _cityCtrl.dispose();
     super.dispose();
+  }
+
+  Future<Position?> _resolvePosition() async {
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      return null;
+    }
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      return null;
+    }
+    return Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(accuracy: LocationAccuracy.low),
+    );
   }
 
   void _exitApp() {
@@ -72,10 +91,38 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
-  void _search() {
+  Future<void> _search() async {
     final q = _queryCtrl.text.trim();
     final c = _cityCtrl.text.trim();
-    context.read<SearchBloc>().add(SearchSubmitted(query: q, city: c));
+    double? lat;
+    double? lon;
+    var sortBy = 'price';
+    if (_nearMe) {
+      final pos = await _resolvePosition();
+      if (pos == null) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Konum alinamadi, izin verilmedi veya konum servisi kapali. Fiyata gore siralaniyor.',
+              ),
+            ),
+          );
+        }
+      } else {
+        lat = pos.latitude;
+        lon = pos.longitude;
+        sortBy = 'distance';
+      }
+    }
+    if (!mounted) return;
+    context.read<SearchBloc>().add(SearchSubmitted(
+          query: q,
+          city: c,
+          sortBy: sortBy,
+          userLat: lat,
+          userLon: lon,
+        ));
   }
 
   @override
@@ -147,6 +194,20 @@ class _SearchPageState extends State<SearchPage> {
                                 : 'Ara'),
                       ),
                     ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: _nearMe,
+                          onChanged: (v) => setState(() => _nearMe = v ?? false),
+                        ),
+                        const Expanded(
+                          child: Text('Yakinima gore sirala (konum izni gerekir)'),
+                        ),
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 14),
                   if (!state.backendReady)
@@ -331,6 +392,15 @@ class _ResultCard extends StatelessWidget {
                         child: Text(
                           item.category,
                           style: const TextStyle(color: Colors.grey),
+                        ),
+                      ),
+                    if (item.distanceKm != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '${item.distanceKm!.toStringAsFixed(1)} km uzakta',
+                          style: const TextStyle(
+                              color: Colors.blueGrey, fontWeight: FontWeight.w600),
                         ),
                       ),
                     if (isPartial)

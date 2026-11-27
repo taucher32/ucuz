@@ -56,13 +56,18 @@ class ApiClient {
   Future<SearchResponse> search({
     required String query,
     required String city,
+    String sortBy = 'price',
+    double? userLat,
+    double? userLon,
   }) async {
     final url = Uri.parse('$baseUrl/search');
     final body = jsonEncode({
       'query': query,
       'city': city,
       'platform': 'all',
-      'sort_by': 'price',
+      'sort_by': sortBy,
+      'user_lat': userLat,
+      'user_lon': userLon,
       'max_stores': 500,
       'only_priced': false,
       'migros_parallel': false,

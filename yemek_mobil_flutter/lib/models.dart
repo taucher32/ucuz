@@ -24,6 +24,7 @@ class ResultItem {
   final String storeUrl;
   final String sourceType;
   final String verificationLevel;
+  final double? distanceKm;
 
   ResultItem({
     required this.site,
@@ -38,6 +39,7 @@ class ResultItem {
     required this.storeUrl,
     required this.sourceType,
     required this.verificationLevel,
+    this.distanceKm,
   });
 
   factory ResultItem.fromJson(Map<String, dynamic> json) {
@@ -60,6 +62,7 @@ class ResultItem {
       storeUrl: (json['store_url'] ?? '').toString(),
       sourceType: (json['source_type'] ?? '').toString(),
       verificationLevel: (json['verification_level'] ?? 'verified').toString(),
+      distanceKm: json['distance_km'] == null ? null : toDouble(json['distance_km']),
     );
   }
 }

@@ -13,7 +13,7 @@ fiyatları tek ekranda karşılaştırmanı sağlar.
 Özellikler:
 - Trendyol, Getir, Migros ve Yemeksepeti üzerinde aynı anda arama
 - Şehir bazlı sonuçlar
-- Fiyat, indirim ve stok durumuna göre sıralama
+- Fiyat, indirim, stok durumuna veya (izin verirseniz) konumunuza en yakına göre sıralama
 - Tek dokunuşla ilgili platformun ürün sayfasını açma
 
 Ucuz, hesap oluşturmanı gerektirmez, kişisel bilgi toplamaz. Sadece
@@ -31,7 +31,7 @@ https://taucher32.github.io/ucuz/privacy-policy.html
 ## Content rating anketi - beklenen cevaplar
 - Şiddet / cinsel içerik / küfür: Yok
 - Kullanıcı tarafından oluşturulan içerik: Yok
-- Konum paylaşımı: Yok
+- Konum paylaşımı: Evet (yaklaşık konum, isteğe bağlı "yakınıma göre sırala" özelliği için; sunucuda saklanmaz)
 - Reklam: Yok (eklenmediyse)
 - Hesap/kayıt: Gerekmiyor
 

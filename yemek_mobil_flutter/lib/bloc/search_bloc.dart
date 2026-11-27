@@ -66,7 +66,13 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
 
     emit(state.copyWith(loading: true, error: '', results: []));
     try {
-      final res = await apiClient.search(query: event.query, city: event.city);
+      final res = await apiClient.search(
+        query: event.query,
+        city: event.city,
+        sortBy: event.sortBy,
+        userLat: event.userLat,
+        userLon: event.userLon,
+      );
       emit(state.copyWith(loading: false, results: res.all));
     } catch (e) {
       final isHealthy = await apiClient.isHealthy();

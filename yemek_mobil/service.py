@@ -111,9 +111,10 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
         rows = _normalize_result_prices(platform_results.get(key, []))
         if req.only_priced:
             rows = [x for x in rows if _has_visible_price(x)]
-        grouped[key] = sort_results(rows, req.sort_by)
+        grouped[key] = sort_results(rows, req.sort_by, req.user_lat, req.user_lon)
 
     all_rows = grouped["migros"] + grouped["trendyol"] + grouped["getir"] + grouped["yemeksepeti"] + grouped["tiklagelsin"]
+    all_rows = sort_results(all_rows, req.sort_by, req.user_lat, req.user_lon)
     counts = {
         "migros": len(grouped["migros"]),
         "trendyol": len(grouped["trendyol"]),

@@ -32,7 +32,7 @@ def health():
 def options():
     return {
         "platforms": ["all"] + [p for p in PLATFORM_TIMEOUT_SECONDS if p != "yemeksepeti"],
-        "sort_by": ["price", "price_desc", "store", "name"],
+        "sort_by": ["price", "price_desc", "store", "name", "distance"],
     }
 
 

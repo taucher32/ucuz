@@ -8,7 +8,9 @@ class SearchRequest(BaseModel):
     query: str = Field(..., description="Aranacak yemek adi")
     city: str = Field(..., description="Sehir adi")
     platform: str = Field("all", description="all|migros|trendyol|getir|yemeksepeti|tiklagelsin")
-    sort_by: str = Field("price", description="price|price_desc|store|name")
+    sort_by: str = Field("price", description="price|price_desc|store|name|distance")
+    user_lat: float | None = None
+    user_lon: float | None = None
     max_stores: int = Field(500, ge=1, le=2000)
     only_priced: bool = False
     migros_parallel: bool = False

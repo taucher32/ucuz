@@ -18,9 +18,18 @@ class BackendStatusRequested extends SearchEvent {
 class SearchSubmitted extends SearchEvent {
   final String query;
   final String city;
+  final String sortBy;
+  final double? userLat;
+  final double? userLon;
 
-  const SearchSubmitted({required this.query, required this.city});
+  const SearchSubmitted({
+    required this.query,
+    required this.city,
+    this.sortBy = 'price',
+    this.userLat,
+    this.userLon,
+  });
 
   @override
-  List<Object?> get props => [query, city];
+  List<Object?> get props => [query, city, sortBy, userLat, userLon];
 }

@@ -298,6 +298,8 @@ def _parse_product(store, category_name, product, store_url):
         'store_url': store_url,
         'result_url': store_url,
         'source_type': 'menu_item',
+        'store_lat': store.get('latitude'),
+        'store_lon': store.get('longitude'),
     }
 
 
