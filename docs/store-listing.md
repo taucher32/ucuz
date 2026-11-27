@@ -1,48 +1,48 @@
 # Play Console Store Listing - Taslak
 
-## Uygulama adi
-Ucuz - Fiyat Karsilastirma
+## Uygulama adı
+Ucuz - Fiyat Karşılaştırma
 
-## Kisa aciklama (max 80 karakter)
-Market ve yemek fiyatlarini tek ekrandan karsilastir, en ucuzu bul.
+## Kısa açıklama (max 80 karakter)
+Market ve yemek fiyatlarını tek ekrandan karşılaştır, en ucuzu bul.
 
-## Uzun aciklama (max 4000 karakter)
-Ucuz, ayni urun veya yemegi farkli market ve yemek platformlarinda arayip
-fiyatlari tek ekranda karsilastirmani saglar.
+## Uzun açıklama (max 4000 karakter)
+Ucuz, aynı ürün veya yemeği farklı market ve yemek platformlarında arayıp
+fiyatları tek ekranda karşılaştırmanı sağlar.
 
-Ozellikler:
-- Trendyol, Getir, Migros ve Yemeksepeti uzerinde ayni anda arama
-- Sehir bazli sonuclar
-- Fiyat, indirim ve stok durumuna gore siralama
-- Tek dokunusla ilgili platformun urun sayfasini acma
+Özellikler:
+- Trendyol, Getir, Migros ve Yemeksepeti üzerinde aynı anda arama
+- Şehir bazlı sonuçlar
+- Fiyat, indirim ve stok durumuna göre sıralama
+- Tek dokunuşla ilgili platformun ürün sayfasını açma
 
-Ucuz, hesap olusturmani gerektirmez, kisisel bilgi toplamaz. Sadece
-aradigin urunu yaz, en uygun fiyati gor.
+Ucuz, hesap oluşturmanı gerektirmez, kişisel bilgi toplamaz. Sadece
+aradığın ürünü yaz, en uygun fiyatı gör.
 
 ## Kategori
-Alisveris (Shopping)
+Alışveriş (Shopping)
 
-## Iletisim e-postasi
+## İletişim e-postası
 huns84@hotmail.com
 
-## Gizlilik politikasi URL
+## Gizlilik politikası URL
 https://taucher32.github.io/ucuz/privacy-policy.html
 
 ## Content rating anketi - beklenen cevaplar
-- Siddet / cinsel icerik / kufur: Yok
-- Kullanici tarafindan olusturulan icerik: Yok
-- Konum paylasimi: Yok
+- Şiddet / cinsel içerik / küfür: Yok
+- Kullanıcı tarafından oluşturulan içerik: Yok
+- Konum paylaşımı: Yok
 - Reklam: Yok (eklenmediyse)
-- Hesap/kayit: Gerekmiyor
+- Hesap/kayıt: Gerekmiyor
 
-## Gerekli gorseller (Play Console)
-- App icon: 512x512 (yemek_mobil_flutter/assets/icon/icon.png kaynaginin
-  yuksek cozunurluklu hali - su an placeholder, gercek logo ile degistirilecek)
+## Gerekli görseller (Play Console)
+- App icon: 512x512 (yemek_mobil_flutter/assets/icon/icon.png kaynağının
+  yüksek çözünürlüklü hali - şu an placeholder, gerçek logo ile değiştirilecek)
 - Feature graphic: 1024x500
-- Telefon ekran goruntuleri: en az 2 adet (gercek cihaz/emulator'den alinacak)
+- Telefon ekran görüntüleri: en az 2 adet (gerçek cihaz/emülatörden alınacak)
 
 ## Not
-Icon su an placeholder (tek harfli "U" rozeti). Gercek marka logosu hazir
-olunca `yemek_mobil_flutter/assets/icon/icon.png` degistirilip
+Icon şu an placeholder (tek harfli "U" rozeti). Gerçek marka logosu hazır
+olunca `yemek_mobil_flutter/assets/icon/icon.png` değiştirilip
 `dart run flutter_launcher_icons` ve `dart run flutter_native_splash:create`
-yeniden calistirilmali.
+yeniden çalıştırılmalı.
