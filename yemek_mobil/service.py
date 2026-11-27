@@ -93,6 +93,8 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
         tiklagelsin_city=req.city if need_tiklagelsin else None,
         max_stores=req.max_stores,
         use_migros_parallel=req.migros_parallel,
+        user_lat=req.user_lat,
+        user_lon=req.user_lon,
     )
 
     grouped = {"migros": [], "trendyol": [], "getir": [], "yemeksepeti": [], "tiklagelsin": []}

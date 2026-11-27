@@ -417,6 +417,7 @@ def _restaurant_to_fallback_result(restaurant, query, source_type='restaurant_fa
         'image_url': _extract_restaurant_image_url(restaurant),
         'store_url': store_url,
         'result_url': store_url,
+        'distance_km': restaurant.get('location', {}).get('distance'),
     }
 
 
@@ -460,6 +461,7 @@ def search_trendyol_by_coords(lat, lng, query, max_stores=300, deadline=None):
                     'image_url': _extract_product_image_url(product, restaurant),
                     'store_url': _extract_store_url(restaurant),
                     'result_url': _extract_result_url(product, restaurant),
+                    'distance_km': restaurant.get('location', {}).get('distance'),
                 })
                 matched_in_restaurant += 1
                 if len(results) >= max_stores:
@@ -522,12 +524,17 @@ def _candidate_coords_for_city(city_id):
     return [coords] if coords else []
 
 
-def search_dish_in_city_trendyol(supplier_id, city_id, query, max_stores=300):
+def search_dish_in_city_trendyol(supplier_id, city_id, query, max_stores=300, user_lat=None, user_lon=None):
     _reset_trendyol_status()
     _ = supplier_id
     all_results = []
     deadline = time.monotonic() + SEARCH_BUDGET_SECONDS
-    for i, coords in enumerate(_candidate_coords_for_city(city_id)):
+    candidates = (
+        [{'lat': user_lat, 'lng': user_lon}]
+        if user_lat is not None and user_lon is not None
+        else _candidate_coords_for_city(city_id)
+    )
+    for i, coords in enumerate(candidates):
         if i and time.monotonic() >= deadline:
             print('    [INFO] Trendyol Go: arama butcesi doldu, kalan noktalar atlandi')
             break

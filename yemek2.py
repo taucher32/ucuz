@@ -84,8 +84,10 @@ def find_trendyol_city_id(trendyol_cities, city_input):
     return None
 
 
-def _search_trendyol_suppliers(trendyol_city_id, query, max_stores):
-    return search_dish_in_city_trendyol(1, trendyol_city_id, query, max_stores=max_stores)
+def _search_trendyol_suppliers(trendyol_city_id, query, max_stores, user_lat=None, user_lon=None):
+    return search_dish_in_city_trendyol(
+        1, trendyol_city_id, query, max_stores=max_stores, user_lat=user_lat, user_lon=user_lon
+    )
 
 
 def _search_getir(city, query, max_stores):
@@ -145,6 +147,8 @@ def _run_platform_searches(
     tiklagelsin_city=None,
     max_stores=500,
     use_migros_parallel=False,
+    user_lat=None,
+    user_lon=None,
 ):
     jobs = []
     if selected_platform in ('all', 'migros') and migros_city_id:
@@ -154,7 +158,7 @@ def _run_platform_searches(
         else:
             jobs.append(('migros', lambda: search_dish_in_city_migros(migros_city_id, query, max_stores=max_stores)))
     if selected_platform in ('all', 'trendyol') and trendyol_city_id:
-        jobs.append(('trendyol', lambda: _search_trendyol_suppliers(trendyol_city_id, query, max_stores)))
+        jobs.append(('trendyol', lambda: _search_trendyol_suppliers(trendyol_city_id, query, max_stores, user_lat, user_lon)))
     if selected_platform in ('all', 'getir') and getir_city:
         jobs.append(('getir', lambda: _search_getir(getir_city, query, max_stores)))
     if selected_platform in ('all', 'yemeksepeti') and yemeksepeti_city:
@@ -303,11 +307,13 @@ def sort_results(results, sort_by='price', user_lat=None, user_lon=None):
         return sorted(results, key=lambda r: r.get('product_name', ''))
     if sort_by == 'distance' and user_lat is not None and user_lon is not None:
         def get_distance(r):
+            if r.get('distance_km') is not None:
+                return r['distance_km']
             lat, lon = r.get('store_lat'), r.get('store_lon')
             if lat is None or lon is None:
                 return None
-            dist = _haversine_km(user_lat, user_lon, lat, lon)
-            r['distance_km'] = round(dist, 2)
+            dist = round(_haversine_km(user_lat, user_lon, lat, lon), 2)
+            r['distance_km'] = dist
             return dist
         return sorted(results, key=lambda r: (get_distance(r) is None, get_distance(r) or 0))
     return results
