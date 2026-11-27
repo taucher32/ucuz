@@ -15,7 +15,7 @@ class ApiException implements Exception {
 }
 
 class ApiClient {
-  static const Duration _healthTimeout = Duration(seconds: 2);
+  static const Duration _healthTimeout = Duration(seconds: 8);
   static const Duration _searchTimeout = Duration(minutes: 3);
 
   final String baseUrl;
@@ -41,11 +41,14 @@ class ApiClient {
       final res = await http.get(url).timeout(timeout);
       _logResponse(res);
       return res.statusCode >= 200 && res.statusCode < 300;
-    } on TimeoutException {
+    } on TimeoutException catch (e) {
+      if (AppConfig.logHttp) debugPrint('[HTTP] health check timeout: $e');
       return false;
-    } on SocketException {
+    } on SocketException catch (e) {
+      if (AppConfig.logHttp) debugPrint('[HTTP] health check socket error: $e');
       return false;
-    } on http.ClientException {
+    } on http.ClientException catch (e) {
+      if (AppConfig.logHttp) debugPrint('[HTTP] health check client error: $e');
       return false;
     }
   }

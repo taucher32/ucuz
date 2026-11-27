@@ -9,7 +9,11 @@ def get_supabase_client() -> Optional[Client]:
     key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip() or os.environ.get("SUPABASE_ANON_KEY", "").strip()
     if not url or not key:
         return None
-    return create_client(url, key)
+    try:
+        return create_client(url, key)
+    except Exception as e:
+        print(f"[WARN] Supabase client olusturulamadi: {e}")
+        return None
 
 
 def insert_search_history(client: Client, row: Dict[str, Any]) -> None:

@@ -1,7 +1,7 @@
 name: yemek_mobil_flutter
-description: Minimal ucuz arayuz - FastAPI + Supabase
+description: Ucuz - market ve yemek fiyatlarini tek ekrandan karsilastir.
 publish_to: 'none'
-version: 0.1.0+1
+version: 1.0.0+1
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -20,7 +20,22 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.14.1
+  flutter_native_splash: ^2.4.1
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/icon/icon.png
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: assets/icon/icon.png
+
+flutter_native_splash:
+  color: "#00965A"
+  image: assets/icon/icon.png
+  android: true
+  ios: false
 

@@ -1,0 +1,34 @@
+# fly.toml app configuration file generated for ucuz-api on 2026-11-26T23:26:20+03:00
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'ucuz-api'
+primary_region = 'fra'
+
+[build]
+[env]
+  PORT = '8080'
+
+[[mounts]]
+  source = 'ucuz_data'
+  destination = '/app/.cache'
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = '15s'
+    timeout = '5s'
+    grace_period = '30s'
+    method = 'GET'
+    path = '/health'
+
+[[vm]]
+  memory = '1gb'
+  cpu_kind = 'shared'
+  cpus = 1

@@ -1,4 +1,4 @@
-package com.example.yemek_mobil_flutter
+package tr.huns84.ucuz
 
 import io.flutter.embedding.android.FlutterActivity
 

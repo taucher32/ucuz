@@ -6,10 +6,13 @@ class AppConfig {
     defaultValue: false,
   );
 
-  static final String apiBaseUrl = String.fromEnvironment(
+  static const String _apiBaseUrlOverride = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: _defaultApiBaseUrl,
+    defaultValue: '',
   );
+
+  static String get apiBaseUrl =>
+      _apiBaseUrlOverride.isNotEmpty ? _apiBaseUrlOverride : _defaultApiBaseUrl;
 
   static String get _defaultApiBaseUrl {
     if (kIsWeb) {
