@@ -185,9 +185,7 @@ class _SearchPageState extends State<SearchPage> {
                       ),
                       const SizedBox(width: 10),
                       FilledButton(
-                        onPressed: state.loading ||
-                                state.checkingBackend ||
-                                !state.backendReady
+                        onPressed: state.loading || state.checkingBackend
                             ? null
                             : _search,
                         child: state.loading
