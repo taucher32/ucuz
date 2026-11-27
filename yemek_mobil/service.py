@@ -26,7 +26,7 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
     need_migros = selected in ("all", "migros")
     need_trendyol = selected in ("all", "trendyol")
     need_getir = selected in ("all", "getir")
-    need_yemeksepeti = selected in ("all", "yemeksepeti")
+    need_yemeksepeti = False  # ponytail: Yemeksepeti gecici devre disi (bot korumasi), geri almak icin: selected in ("all", "yemeksepeti")
     need_tiklagelsin = selected in ("all", "tiklagelsin")
     run_migros = need_migros
     run_trendyol = need_trendyol

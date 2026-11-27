@@ -31,7 +31,7 @@ def health():
 @app.get("/options")
 def options():
     return {
-        "platforms": ["all"] + list(PLATFORM_TIMEOUT_SECONDS),
+        "platforms": ["all"] + [p for p in PLATFORM_TIMEOUT_SECONDS if p != "yemeksepeti"],
         "sort_by": ["price", "price_desc", "store", "name"],
     }
 
