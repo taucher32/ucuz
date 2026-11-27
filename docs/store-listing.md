@@ -11,7 +11,7 @@ Ucuz, aynı ürün veya yemeği farklı market ve yemek platformlarında arayıp
 fiyatları tek ekranda karşılaştırmanı sağlar.
 
 Özellikler:
-- Trendyol, Getir, Migros ve Yemeksepeti üzerinde aynı anda arama
+- Trendyol ve Migros üzerinde aynı anda arama
 - Şehir bazlı sonuçlar
 - Fiyat, indirim, stok durumuna veya (izin verirseniz) konumunuza en yakına göre sıralama
 - Tek dokunuşla ilgili platformun ürün sayfasını açma
