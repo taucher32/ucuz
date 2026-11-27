@@ -26,8 +26,7 @@ Alisveris (Shopping)
 huns84@hotmail.com
 
 ## Gizlilik politikasi URL
-(docs/privacy-policy.html GitHub Pages'e veya baska bir hosting'e konulduktan
-sonra o URL buraya yazilacak)
+https://taucher32.github.io/ucuz/privacy-policy.html
 
 ## Content rating anketi - beklenen cevaplar
 - Siddet / cinsel icerik / kufur: Yok
