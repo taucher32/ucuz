@@ -31,9 +31,42 @@ https://taucher32.github.io/ucuz/privacy-policy.html
 ## Content rating anketi - beklenen cevaplar
 - Şiddet / cinsel içerik / küfür: Yok
 - Kullanıcı tarafından oluşturulan içerik: Yok
-- Konum paylaşımı: Evet (yaklaşık konum, isteğe bağlı "yakınıma göre sırala" özelliği için; sunucuda saklanmaz)
 - Reklam: Yok (eklenmediyse)
 - Hesap/kayıt: Gerekmiyor
+
+## Veri Güvenliği (Data Safety) formu - sayfa sayfa cevaplar
+
+**Uygulamanız veri topluyor veya paylaşıyor mu?**
+Evet
+
+**Tüm kullanıcı verileri aktarım sırasında şifreleniyor mu?**
+Evet (HTTPS)
+
+**Kullanıcılar veri silinmesini talep edebilir mi?**
+Hayır (hesap/kayıt olmadığı için eşleştirilebilir kullanıcı verisi saklanmıyor;
+bu seçeneği "Uygulanamaz" veya "Hayır" olarak işaretle)
+
+### Veri türü: Konum
+- Yaklaşık konum: **Evet topluyor**
+  - Toplanma amacı: Uygulama işlevselliği ("yakınıma göre sırala")
+  - Paylaşılıyor mu: Hayır
+  - İsteğe bağlı mı: Evet (kullanıcı özelliği açmazsa hiç istenmez)
+  - Şifrelenerek mi aktarılıyor: Evet
+  - Kullanıcı silme talep edebilir mi: Hayır (sunucuda saklanmıyor, anlık kullanılıp atılıyor)
+- Tam konum: Hayır toplanmıyor
+
+### Veri türü: Uygulama etkinliği
+- Uygulama içi arama geçmişi: **Evet topluyor** (arama sorgusu + şehir adı)
+  - Toplanma amacı: Uygulama işlevselliği (fiyat karşılaştırma sonucu üretmek)
+  - Paylaşılıyor mu: Hayır (yalnızca ilgili market/yemek platformuna arama
+    amacıyla iletiliyor, bu "paylaşım" değil "işlevsel aktarım" sayılır)
+  - İsteğe bağlı mı: Hayır (aramanın çalışması için gerekli)
+  - Şifrelenerek mi aktarılıyor: Evet
+
+### Diğer tüm veri türleri (kişisel bilgiler, finansal bilgiler, fotoğraf/video,
+ses, dosyalar, takvim, kişiler, sağlık, mesajlar, uygulama bilgisi/performansı,
+cihaz/diğer kimlikler): **Hayır toplanmıyor**
+(Firebase/Crashlytics/Analytics gibi bir SDK kullanılmıyor, hesap sistemi yok.)
 
 ## Gerekli görseller (Play Console)
 - App icon: 512x512 (yemek_mobil_flutter/assets/icon/icon.png kaynağının
