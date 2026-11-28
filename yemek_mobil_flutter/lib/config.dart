@@ -38,4 +38,21 @@ class AppConfig {
     'SUPABASE_ANON_KEY',
     defaultValue: '',
   );
+
+  static const String _bannerAdUnitIdProd =
+      'ca-app-pub-8457022819902146/8268932205';
+  static const String _interstitialAdUnitIdProd =
+      'ca-app-pub-8457022819902146/3836918519';
+
+  // Google'in resmi Android test reklam birimleri.
+  static const String _bannerAdUnitIdTest =
+      'ca-app-pub-3940256099942544/6300978111';
+  static const String _interstitialAdUnitIdTest =
+      'ca-app-pub-3940256099942544/1033173712';
+
+  static String get bannerAdUnitId =>
+      kDebugMode ? _bannerAdUnitIdTest : _bannerAdUnitIdProd;
+
+  static String get interstitialAdUnitId =>
+      kDebugMode ? _interstitialAdUnitIdTest : _interstitialAdUnitIdProd;
 }

@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'ads_service.dart';
 import 'api.dart';
 import 'config.dart';
 import 'models.dart';
@@ -18,6 +20,9 @@ import 'package:geolocator/geolocator.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await SupabaseService.init();
+  if (!kIsWeb && (Platform.isAndroid || Platform.isIOS)) {
+    await AdsService.init();
+  }
   runApp(const YemekApp());
 }
 
@@ -46,15 +51,33 @@ class SearchPage extends StatefulWidget {
   State<SearchPage> createState() => _SearchPageState();
 }
 
+bool get _adsSupported =>
+    !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
 class _SearchPageState extends State<SearchPage> {
   final _queryCtrl = TextEditingController();
   final _cityCtrl = TextEditingController(text: 'istanbul');
   bool _nearMe = false;
+  BannerAd? _bannerAd;
+  bool _bannerLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_adsSupported) {
+      _bannerAd = AdsService.createBannerAd(
+        onLoaded: () {
+          if (mounted) setState(() => _bannerLoaded = true);
+        },
+      );
+    }
+  }
 
   @override
   void dispose() {
     _queryCtrl.dispose();
     _cityCtrl.dispose();
+    _bannerAd?.dispose();
     super.dispose();
   }
 
@@ -124,13 +147,23 @@ class _SearchPageState extends State<SearchPage> {
       }
     }
     if (!mounted) return;
-    context.read<SearchBloc>().add(SearchSubmitted(
-          query: q,
-          city: c,
-          sortBy: sortBy,
-          userLat: lat,
-          userLon: lon,
-        ));
+    final bloc = context.read<SearchBloc>();
+    final leavingResults = bloc.state.results.isNotEmpty;
+    void dispatchSearch() {
+      bloc.add(SearchSubmitted(
+        query: q,
+        city: c,
+        sortBy: sortBy,
+        userLat: lat,
+        userLon: lon,
+      ));
+    }
+
+    if (_adsSupported && leavingResults) {
+      AdsService.onLeavingResults(dispatchSearch);
+    } else {
+      dispatchSearch();
+    }
   }
 
   @override
@@ -153,6 +186,13 @@ class _SearchPageState extends State<SearchPage> {
           )
         ],
       ),
+      bottomNavigationBar: _bannerLoaded && _bannerAd != null
+          ? SizedBox(
+              width: _bannerAd!.size.width.toDouble(),
+              height: _bannerAd!.size.height.toDouble(),
+              child: AdWidget(ad: _bannerAd!),
+            )
+          : null,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
