@@ -36,7 +36,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
         backendReady: isHealthy,
         error: isHealthy
             ? ''
-            : 'Arama servisi baslatilamadi. Backend dosyalari veya Python ortami eksik olabilir.',
+            : 'Arama servisi başlatılamadı. Backend dosyaları veya Python ortamı eksik olabilir.',
       ),
     );
   }
@@ -55,7 +55,7 @@ class SearchBloc extends Bloc<SearchEvent, SearchState> {
             backendReady: false,
             loading: false,
             error:
-                'Arama servisi baslatilamadi. Backend dosyalari veya Python ortami eksik olabilir.',
+                'Arama servisi başlatılamadı. Backend dosyaları veya Python ortamı eksik olabilir.',
           ),
         );
         return;

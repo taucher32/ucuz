@@ -85,7 +85,7 @@ class _SearchPageState extends State<SearchPage> {
   void _exitApp() {
     if (kIsWeb) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Web'de cikis desteklenmiyor")),
+        const SnackBar(content: Text("Web'de çıkış desteklenmiyor")),
       );
       return;
     }
@@ -94,7 +94,7 @@ class _SearchPageState extends State<SearchPage> {
     } else {
       // Mobile platformlarda uygulamayi kapatmak kullaniciya birakilir.
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Cikis icin geri tusunu kullanin')),
+        const SnackBar(content: Text('Çıkış için geri tuşunu kullanın')),
       );
     }
   }
@@ -112,7 +112,7 @@ class _SearchPageState extends State<SearchPage> {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                'Konum alinamadi, izin verilmedi veya konum servisi kapali. Fiyata gore siralaniyor.',
+                'Konum alınamadı, izin verilmedi veya konum servisi kapalı. Fiyata göre sıralanıyor.',
               ),
             ),
           );
@@ -161,13 +161,10 @@ class _SearchPageState extends State<SearchPage> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Ucuz yemek ara',
-                      style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: 12),
                   TextField(
                     controller: _queryCtrl,
                     decoration: const InputDecoration(
-                      hintText: 'Yemek adi (or. lahmacun)',
+                      hintText: 'Yemek adı (ör. lahmacun)',
                       prefixIcon: Icon(Icons.search),
                     ),
                   ),
@@ -178,7 +175,7 @@ class _SearchPageState extends State<SearchPage> {
                         child: TextField(
                           controller: _cityCtrl,
                           decoration: const InputDecoration(
-                            hintText: 'Sehir (or. istanbul)',
+                            hintText: 'Şehir (ör. istanbul)',
                             prefixIcon: Icon(Icons.location_on_outlined),
                           ),
                         ),
@@ -196,7 +193,7 @@ class _SearchPageState extends State<SearchPage> {
                                     CircularProgressIndicator(strokeWidth: 2),
                               )
                             : Text(state.checkingBackend
-                                ? 'Baglaniyor...'
+                                ? 'Bağlanıyor...'
                                 : 'Ara'),
                       ),
                     ],
@@ -210,7 +207,7 @@ class _SearchPageState extends State<SearchPage> {
                           onChanged: (v) => setState(() => _nearMe = v ?? false),
                         ),
                         const Expanded(
-                          child: Text('Yakinima gore sirala (konum izni gerekir)'),
+                          child: Text('Yakınıma göre sırala (konum izni gerekir)'),
                         ),
                       ],
                     ),
@@ -229,13 +226,13 @@ class _SearchPageState extends State<SearchPage> {
                       child: Text(
                         state.checkingBackend
                             ? 'Arama servisi kontrol ediliyor...'
-                            : 'Arama servisine baglanilamadi. API acilinca yenile ile tekrar kontrol edebilirsiniz.',
+                            : 'Arama servisine bağlanılamadı. API açılınca yenile ile tekrar kontrol edebilirsiniz.',
                         style: TextStyle(color: Colors.amber.shade900),
                       ),
                     ),
                   if (SupabaseService.isConfigured &&
                       state.popular.isNotEmpty) ...[
-                    Text('Populer fiyatlar',
+                    Text('Popüler fiyatlar',
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 8),
                     SizedBox(
@@ -260,7 +257,7 @@ class _SearchPageState extends State<SearchPage> {
                     child: state.results.isEmpty
                         ? Center(
                             child: Text(
-                              state.loading ? 'Araniyor...' : 'Sonuc yok',
+                              state.loading ? 'Aranıyor...' : 'Sonuç yok',
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
                           )
@@ -275,7 +272,7 @@ class _SearchPageState extends State<SearchPage> {
                   if (AppConfig.supabaseUrl.isEmpty)
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
-                      child: Text('Supabase baglantisi kapali',
+                      child: Text('Supabase bağlantısı kapalı',
                           style: TextStyle(color: Colors.grey)),
                     )
                 ],
@@ -296,7 +293,7 @@ class _ResultCard extends StatelessWidget {
     final rawUrl = item.resultUrl.isNotEmpty ? item.resultUrl : item.storeUrl;
     if (rawUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Bu sonuc icin acilabilir baglanti yok')),
+        const SnackBar(content: Text('Bu sonuç için açılabilir bağlantı yok')),
       );
       return;
     }
@@ -304,7 +301,7 @@ class _ResultCard extends StatelessWidget {
     final uri = Uri.tryParse(rawUrl);
     if (uri == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Baglanti gecersiz gorunuyor')),
+        const SnackBar(content: Text('Bağlantı geçersiz görünüyor')),
       );
       return;
     }
@@ -312,7 +309,7 @@ class _ResultCard extends StatelessWidget {
     final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!launched && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Baglanti acilamadi')),
+        const SnackBar(content: Text('Bağlantı açılamadı')),
       );
     }
   }
@@ -369,7 +366,7 @@ class _ResultCard extends StatelessWidget {
     final isPartial = item.verificationLevel == 'partial' ||
         item.sourceType == 'restaurant_match';
     final title = isPartial && item.productName.isNotEmpty
-        ? '${item.productName} icin eslesen restoran'
+        ? '${item.productName} için eşleşen restoran'
         : item.productName;
     final canOpen = item.resultUrl.isNotEmpty || item.storeUrl.isNotEmpty;
 
@@ -413,7 +410,7 @@ class _ResultCard extends StatelessWidget {
                       const Padding(
                         padding: EdgeInsets.only(top: 6),
                         child: Text(
-                          'Urun dogrulanamadi, restoran eslesmesi',
+                          'Ürün doğrulanamadı, restoran eşleşmesi',
                           style: TextStyle(
                             color: Colors.orange,
                             fontSize: 12,
@@ -425,7 +422,7 @@ class _ResultCard extends StatelessWidget {
                       const Padding(
                         padding: EdgeInsets.only(top: 6),
                         child: Text(
-                          'Sonucu acmak icin karta tikla',
+                          'Sonucu açmak için karta tıkla',
                           style: TextStyle(
                             color: Colors.blueGrey,
                             fontSize: 12,
@@ -447,7 +444,7 @@ class _ResultCard extends StatelessWidget {
                             style: const TextStyle(fontWeight: FontWeight.w700))
                       else
                         Text(
-                          isPartial ? 'Fiyat dogrulanamadi' : 'Fiyat yok',
+                          isPartial ? 'Fiyat doğrulanamadı' : 'Fiyat yok',
                           style: const TextStyle(
                             color: Colors.orange,
                             fontWeight: FontWeight.w700,

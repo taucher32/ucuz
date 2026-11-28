@@ -87,19 +87,19 @@ class ApiClient {
       }
 
       throw ApiException(
-        'Arama servisi yanit verdi ama islem tamamlanamadi (${res.statusCode}).',
+        'Arama servisi yanıt verdi ama işlem tamamlanamadı (${res.statusCode}).',
       );
     } on TimeoutException {
       throw const ApiException(
-        'Arama beklenenden uzun surdu. Sunucu hala isliyor olabilir; lutfen tekrar deneyin veya platform sayisini azaltin.',
+        'Arama beklenenden uzun sürdü. Sunucu hâlâ işliyor olabilir; lütfen tekrar deneyin veya platform sayısını azaltın.',
       );
     } on SocketException {
       throw ApiException(
-        'Arama servisine baglanilamadi. Uygulama backend hazir degil veya API adresi yanlis: $baseUrl',
+        'Arama servisine bağlanılamadı. Uygulama backend hazır değil veya API adresi yanlış: $baseUrl',
       );
     } on http.ClientException {
       throw ApiException(
-        'Arama servisine baglanilamadi. Uygulama backend hazir degil veya API adresi yanlis: $baseUrl',
+        'Arama servisine bağlanılamadı. Uygulama backend hazır değil veya API adresi yanlış: $baseUrl',
       );
     }
   }
