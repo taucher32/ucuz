@@ -118,6 +118,10 @@ PLATFORM_RETRY_COUNT = 1
 # Trendyol ve Tiklagelsin konuma gore en yakindan tarar, bu yuzden az magaza
 # yetiyor; Migros'ta siralama anlamsiz oldugundan oradaki max_stores'a dokunulmuyor.
 _NEARBY_PLATFORM_MAX_STORES = 80
+# Migros'ta konum bazli siralama yok (API magaza listesinde koordinat vermiyor,
+# Istanbul gibi sehirlerde ~10.000 magaza/334 sayfa oldugundan hepsini listeleyip
+# ilceye gore filtrelemek de pahali); hiz/kapsam dengesi icin sabit bir tavan.
+_MIGROS_MAX_STORES = 180
 
 
 def _run_job_with_timeout_retry(name, job_func, timeout_seconds, retries):
@@ -158,11 +162,12 @@ def _run_platform_searches(
 ):
     jobs = []
     if selected_platform in ('all', 'migros') and migros_city_id:
+        migros_max_stores = min(max_stores, _MIGROS_MAX_STORES)
         use_parallel_for_migros = use_migros_parallel or selected_platform == 'all'
         if use_parallel_for_migros:
-            jobs.append(('migros', lambda: search_dish_in_city_migros_parallel(migros_city_id, query, max_stores=max_stores)))
+            jobs.append(('migros', lambda: search_dish_in_city_migros_parallel(migros_city_id, query, max_stores=migros_max_stores)))
         else:
-            jobs.append(('migros', lambda: search_dish_in_city_migros(migros_city_id, query, max_stores=max_stores)))
+            jobs.append(('migros', lambda: search_dish_in_city_migros(migros_city_id, query, max_stores=migros_max_stores)))
     if selected_platform in ('all', 'trendyol') and trendyol_city_id:
         trendyol_max_stores = min(max_stores, _NEARBY_PLATFORM_MAX_STORES)
         jobs.append(('trendyol', lambda: _search_trendyol_suppliers(trendyol_city_id, query, trendyol_max_stores, user_lat, user_lon)))
