@@ -98,8 +98,10 @@ def _search_yemeksepeti(city, query, max_stores):
     return search_dish_in_city_yemeksepeti(city, query, max_stores=max_stores)
 
 
-def _search_tiklagelsin(city, query, max_stores):
-    return search_dish_in_city_tiklagelsin(city, query, max_stores=max_stores)
+def _search_tiklagelsin(city, query, max_stores, user_lat=None, user_lon=None):
+    return search_dish_in_city_tiklagelsin(
+        city, query, max_stores=max_stores, user_lat=user_lat, user_lon=user_lon
+    )
 
 
 PLATFORM_TIMEOUT_SECONDS = {
@@ -166,7 +168,7 @@ def _run_platform_searches(
         jobs.append(('yemeksepeti', lambda: _search_yemeksepeti(_ys_city, query, max_stores)))
     if selected_platform in ('all', 'tiklagelsin') and tiklagelsin_city:
         _tg_city = tiklagelsin_city
-        jobs.append(('tiklagelsin', lambda: _search_tiklagelsin(_tg_city, query, max_stores)))
+        jobs.append(('tiklagelsin', lambda: _search_tiklagelsin(_tg_city, query, max_stores, user_lat, user_lon)))
     results = {'migros': [], 'trendyol': [], 'getir': [], 'yemeksepeti': [], 'tiklagelsin': [], 'errors': {}}
     if not jobs:
         return results

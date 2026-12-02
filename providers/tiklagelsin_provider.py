@@ -364,7 +364,9 @@ def _run_parallel(fn, items):
     return out
 
 
-def search_dish_in_city_tiklagelsin(city_slug, query, max_stores=DEFAULT_MAX_STORES):
+def search_dish_in_city_tiklagelsin(
+    city_slug, query, max_stores=DEFAULT_MAX_STORES, user_lat=None, user_lon=None
+):
     _reset_tiklagelsin_status()
 
     city_key = _normalize_text(city_slug)
@@ -372,6 +374,14 @@ def search_dish_in_city_tiklagelsin(city_slug, query, max_stores=DEFAULT_MAX_STO
     city_coords = CITY_COORDS.get(city_key)
     if not city_coords:
         return []
+
+    # Kullanici gercek konumu varsa tarama merkezi olarak onu kullan,
+    # yoksa sehir merkezine dus (eski davranis).
+    search_center = (
+        {'lat': user_lat, 'lng': user_lon}
+        if user_lat is not None and user_lon is not None
+        else city_coords
+    )
 
     pairs = list(_get_sitemap_pairs())
     if not pairs:
@@ -398,7 +408,7 @@ def search_dish_in_city_tiklagelsin(city_slug, query, max_stores=DEFAULT_MAX_STO
         lat, lng = entry.get('latitude'), entry.get('longitude')
         if lat is None or lng is None:
             continue
-        dist = _haversine_km(city_coords['lat'], city_coords['lng'], lat, lng)
+        dist = _haversine_km(search_center['lat'], search_center['lng'], lat, lng)
         if dist <= _STORE_RADIUS_KM:
             in_city.append((dist, f'{b}/{s}', entry))
     in_city.sort(key=lambda item: item[0])
