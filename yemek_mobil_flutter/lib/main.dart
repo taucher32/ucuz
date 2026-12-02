@@ -56,7 +56,7 @@ bool get _adsSupported =>
 
 class _SearchPageState extends State<SearchPage> {
   final _queryCtrl = TextEditingController();
-  final _cityCtrl = TextEditingController(text: 'istanbul');
+  final _cityCtrl = TextEditingController();
   bool _nearMe = false;
   BannerAd? _bannerAd;
   bool _bannerLoaded = false;
@@ -204,7 +204,7 @@ class _SearchPageState extends State<SearchPage> {
                   TextField(
                     controller: _queryCtrl,
                     decoration: const InputDecoration(
-                      hintText: 'Yemek adı (ör. lahmacun)',
+                      hintText: 'Ürün',
                       prefixIcon: Icon(Icons.search),
                     ),
                   ),
@@ -215,7 +215,7 @@ class _SearchPageState extends State<SearchPage> {
                         child: TextField(
                           controller: _cityCtrl,
                           decoration: const InputDecoration(
-                            hintText: 'Şehir (ör. istanbul)',
+                            hintText: 'Şehir',
                             prefixIcon: Icon(Icons.location_on_outlined),
                           ),
                         ),
@@ -247,7 +247,7 @@ class _SearchPageState extends State<SearchPage> {
                           onChanged: (v) => setState(() => _nearMe = v ?? false),
                         ),
                         const Expanded(
-                          child: Text('Yakınıma göre sırala (konum izni gerekir)'),
+                          child: Text('Yakınıma göre sırala'),
                         ),
                       ],
                     ),

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 class AppTheme {
   static ThemeData build() {
-    const primary = Color(0xFF0FA958);
+    const primary = Color(0xFFD32F2F);
     const surface = Color(0xFFF7F7F5);
     const text = Color(0xFF1B1B1B);
 
@@ -12,7 +12,7 @@ class AppTheme {
         seedColor: primary,
         brightness: Brightness.light,
         surface: surface,
-      ),
+      ).copyWith(primary: primary),
       scaffoldBackgroundColor: surface,
       textTheme: const TextTheme(
         titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: text),
