@@ -115,6 +115,10 @@ PLATFORM_TIMEOUT_SECONDS = {
 }
 PLATFORM_RETRY_COUNT = 1
 
+# Trendyol ve Tiklagelsin konuma gore en yakindan tarar, bu yuzden az magaza
+# yetiyor; Migros'ta siralama anlamsiz oldugundan oradaki max_stores'a dokunulmuyor.
+_NEARBY_PLATFORM_MAX_STORES = 80
+
 
 def _run_job_with_timeout_retry(name, job_func, timeout_seconds, retries):
     last_error = None
@@ -160,7 +164,8 @@ def _run_platform_searches(
         else:
             jobs.append(('migros', lambda: search_dish_in_city_migros(migros_city_id, query, max_stores=max_stores)))
     if selected_platform in ('all', 'trendyol') and trendyol_city_id:
-        jobs.append(('trendyol', lambda: _search_trendyol_suppliers(trendyol_city_id, query, max_stores, user_lat, user_lon)))
+        trendyol_max_stores = min(max_stores, _NEARBY_PLATFORM_MAX_STORES)
+        jobs.append(('trendyol', lambda: _search_trendyol_suppliers(trendyol_city_id, query, trendyol_max_stores, user_lat, user_lon)))
     if selected_platform in ('all', 'getir') and getir_city:
         jobs.append(('getir', lambda: _search_getir(getir_city, query, max_stores)))
     if selected_platform in ('all', 'yemeksepeti') and yemeksepeti_city:
@@ -168,7 +173,8 @@ def _run_platform_searches(
         jobs.append(('yemeksepeti', lambda: _search_yemeksepeti(_ys_city, query, max_stores)))
     if selected_platform in ('all', 'tiklagelsin') and tiklagelsin_city:
         _tg_city = tiklagelsin_city
-        jobs.append(('tiklagelsin', lambda: _search_tiklagelsin(_tg_city, query, max_stores, user_lat, user_lon)))
+        tiklagelsin_max_stores = min(max_stores, _NEARBY_PLATFORM_MAX_STORES)
+        jobs.append(('tiklagelsin', lambda: _search_tiklagelsin(_tg_city, query, tiklagelsin_max_stores, user_lat, user_lon)))
     results = {'migros': [], 'trendyol': [], 'getir': [], 'yemeksepeti': [], 'tiklagelsin': [], 'errors': {}}
     if not jobs:
         return results
