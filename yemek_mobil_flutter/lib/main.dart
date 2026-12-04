@@ -400,8 +400,8 @@ class _ResultCard extends StatelessWidget {
     final hasDiscount = item.discounted > 0 &&
         (item.price == 0 || item.discounted < item.price);
     final hasVisiblePrice = item.price > 0;
-    final price = hasVisiblePrice ? item.price.toStringAsFixed(1) : '';
-    final disc = item.discounted > 0 ? item.discounted.toStringAsFixed(1) : '';
+    final price = hasVisiblePrice ? formatTl(item.price) : '';
+    final disc = item.discounted > 0 ? formatTl(item.discounted) : '';
     final providerLabel = item.site.isEmpty ? 'Bilinmiyor' : item.site;
     final isPartial = item.verificationLevel == 'partial' ||
         item.sourceType == 'restaurant_match';
@@ -441,7 +441,7 @@ class _ResultCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          '${item.distanceKm!.toStringAsFixed(1)} km uzakta',
+                          '${item.distanceKm!.toStringAsFixed(1).replaceAll('.', ',')} km uzakta',
                           style: const TextStyle(
                               color: Colors.blueGrey, fontWeight: FontWeight.w600),
                         ),
@@ -462,7 +462,7 @@ class _ResultCard extends StatelessWidget {
                       const Padding(
                         padding: EdgeInsets.only(top: 6),
                         child: Text(
-                          'Sonucu açmak için karta tıkla',
+                          'Açmak için karta dokun',
                           style: TextStyle(
                             color: Colors.blueGrey,
                             fontSize: 12,
@@ -480,7 +480,7 @@ class _ResultCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (hasVisiblePrice)
-                        Text('$price TL',
+                        Text(price,
                             style: const TextStyle(fontWeight: FontWeight.w700))
                       else
                         Text(
@@ -514,7 +514,7 @@ class _ResultCard extends StatelessWidget {
                     ],
                   ),
                   if (hasDiscount)
-                    Text('$disc TL',
+                    Text(disc,
                         style: const TextStyle(
                             color: Colors.red, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 6),
@@ -558,10 +558,17 @@ class _PopularCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: Colors.grey)),
           const Spacer(),
-          Text('${price.toStringAsFixed(1)} TL',
+          Text(formatTl(price),
               style: const TextStyle(fontWeight: FontWeight.w700)),
         ],
       ),
     );
   }
+}
+
+String formatTl(double v) {
+  final kurus = (v * 100).round();
+  return kurus % 100 == 0
+      ? '${kurus ~/ 100} TL'
+      : '${(kurus / 100).toStringAsFixed(2).replaceAll('.', ',')} TL';
 }

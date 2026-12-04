@@ -90,13 +90,11 @@ ses, dosyalar, takvim, kişiler, sağlık, mesajlar): **Hayır toplanmıyor**
 (Firebase/Crashlytics/Analytics yok, hesap sistemi yok.)
 
 ## Gerekli görseller (Play Console)
-- App icon: 512x512 (yemek_mobil_flutter/assets/icon/icon.png kaynağının
-  yüksek çözünürlüklü hali - şu an placeholder, gerçek logo ile değiştirilecek)
-- Feature graphic: 1024x500
-- Telefon ekran görüntüleri: en az 2 adet (gerçek cihaz/emülatörden alınacak)
+- App icon: 512x512 -> `docs/store_assets/icon-512.png` (kırmızı zemin + beyaz U)
+- Feature graphic: 1024x500 -> `docs/store_assets/feature-graphic.png`
+- Telefon ekran görüntüleri: `docs/store_assets/screenshot-*.png`
 
-## Not
-Icon şu an placeholder (tek harfli "U" rozeti). Gerçek marka logosu hazır
-olunca `yemek_mobil_flutter/assets/icon/icon.png` değiştirilip
-`dart run flutter_launcher_icons` ve `dart run flutter_native_splash:create`
-yeniden çalıştırılmalı.
+## Release
+`cd yemek_mobil_flutter && flutter build appbundle --release`
+Çıktı: `build/app/outputs/bundle/release/app-release.aab`
+Her yüklemede `pubspec.yaml` içindeki `version: x.y.z+N` -> N artırılmalı.
