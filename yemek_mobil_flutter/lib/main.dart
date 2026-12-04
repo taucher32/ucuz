@@ -309,7 +309,7 @@ class _SearchPageState extends State<SearchPage> {
                                 _ResultCard(item: state.results[i]),
                           ),
                   ),
-                  if (AppConfig.supabaseUrl.isEmpty)
+                  if (kDebugMode && AppConfig.supabaseUrl.isEmpty)
                     const Padding(
                       padding: EdgeInsets.only(top: 8),
                       child: Text('Supabase bağlantısı kapalı',
