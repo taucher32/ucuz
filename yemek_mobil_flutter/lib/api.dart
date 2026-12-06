@@ -86,6 +86,12 @@ class ApiClient {
         return SearchResponse.fromJson(jsonDecode(res.body));
       }
 
+      if (res.statusCode == 503) {
+        throw const ApiException(
+          'Şu an çok fazla arama yapılıyor. Lütfen birkaç saniye sonra tekrar deneyin.',
+        );
+      }
+
       throw ApiException(
         'Arama servisi yanıt verdi ama işlem tamamlanamadı (${res.statusCode}).',
       );

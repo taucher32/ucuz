@@ -222,5 +222,77 @@ class TestApiContract(unittest.TestCase):
             self.assertEqual(len(yemek2.sort_results(rows, key)), 1)
 
 
+class TestSearchCacheAndLimit(unittest.TestCase):
+    def setUp(self):
+        from unittest import mock
+        from fastapi.testclient import TestClient
+        import yemek_mobil.app as app_mod
+        import yemek_mobil.service as service
+        service._cache.clear()
+        self.app_mod = app_mod
+        self.service = service
+        self.calls = 0
+
+        def fake_build(req):
+            self.calls += 1
+            rows = [{'product_name': req.query}] if req.query != 'bos' else []
+            counts = {k: 0 for k in ('migros', 'trendyol', 'getir', 'migros_stores',
+                                     'trendyol_stores', 'getir_stores')}
+            counts['total'] = len(rows)
+            return {'grouped': {}, 'all': rows, 'counts': counts, 'warn': '', 'raw': None}
+
+        patcher = mock.patch.object(app_mod, 'build_payload', fake_build)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(app_mod.app)
+
+    def _search(self, query, city='Ankara'):
+        return self.client.post('/search', json={'query': query, 'city': city})
+
+    def test_ayni_arama_ikinci_kez_taranmaz(self):
+        self.assertEqual(self._search('Lahmacun').status_code, 200)
+        self.assertEqual(self._search('  lahmacun ').status_code, 200)
+        self.assertEqual(self.calls, 1)
+
+    def test_farkli_sehir_ayri_taranir(self):
+        self._search('lahmacun', 'Ankara')
+        self._search('lahmacun', 'Izmir')
+        self.assertEqual(self.calls, 2)
+
+    def test_sonucsuz_arama_onbellege_girmez(self):
+        self._search('bos')
+        self._search('bos')
+        self.assertEqual(self.calls, 2)
+
+    def test_suresi_dolan_kayit_yeniden_taranir(self):
+        from unittest import mock
+        self._search('pide')
+        real = self.service.time.monotonic()
+        with mock.patch.object(self.service.time, 'monotonic',
+                               return_value=real + self.service.CACHE_TTL_SECONDS + 1):
+            self._search('pide')
+        self.assertEqual(self.calls, 2)
+
+    def test_slot_yoksa_503(self):
+        from unittest import mock
+        import asyncio
+        full = asyncio.Semaphore(0)
+        with mock.patch.object(self.app_mod, '_search_slots', full), \
+             mock.patch.object(self.app_mod, 'QUEUE_WAIT_SECONDS', 0.05):
+            res = self._search('kumpir')
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(self.calls, 0)
+
+    def test_onbellekteki_sonuc_slot_beklemez(self):
+        from unittest import mock
+        import asyncio
+        self._search('dürüm')
+        with mock.patch.object(self.app_mod, '_search_slots', asyncio.Semaphore(0)), \
+             mock.patch.object(self.app_mod, 'QUEUE_WAIT_SECONDS', 0.05):
+            res = self._search('dürüm')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(self.calls, 1)
+
+
 if __name__ == '__main__':
     unittest.main()

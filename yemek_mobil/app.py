@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from pathlib import Path
 
@@ -11,7 +12,13 @@ from starlette.concurrency import run_in_threadpool
 from yemek2 import PLATFORM_TIMEOUT_SECONDS
 
 from .models import SearchRequest, SearchResponse
-from .service import build_payload
+from .service import build_payload, cache_get, cache_put
+
+# 1 paylasimli CPU / 1 GB RAM'de daha fazla paralel tarama backend'i kilitliyor.
+MAX_CONCURRENT_SEARCHES = 3
+QUEUE_WAIT_SECONDS = 30
+
+_search_slots = asyncio.Semaphore(MAX_CONCURRENT_SEARCHES)
 
 app = FastAPI(title="Yemek API", version="0.1.0")
 
@@ -38,10 +45,26 @@ def options():
 
 @app.post("/search", response_model=SearchResponse)
 async def search(req: SearchRequest):
+    cached = cache_get(req)
+    if cached is not None:
+        return cached
+
     try:
+        await asyncio.wait_for(_search_slots.acquire(), timeout=QUEUE_WAIT_SECONDS)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=503, detail="Sunucu yogun, lutfen biraz sonra tekrar deneyin.")
+
+    try:
+        # Sirada beklerken ayni arama bitmis olabilir.
+        cached = cache_get(req)
+        if cached is not None:
+            return cached
         payload = await run_in_threadpool(build_payload, req)
+        cache_put(req, payload)
         return payload
     except RuntimeError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Internal error: {e}")
+    finally:
+        _search_slots.release()

@@ -1,5 +1,7 @@
+import threading
 import time
-from typing import Dict, Any
+from collections import OrderedDict
+from typing import Dict, Any, Optional
 
 from yemek2 import (
     _has_visible_price,
@@ -19,6 +21,45 @@ from yemek2 import (
 from utils import write_search_log
 from .supabase_client import get_supabase_client, insert_search_history, upsert_popular_prices
 from .models import SearchRequest
+
+CACHE_TTL_SECONDS = 15 * 60
+CACHE_MAX_ENTRIES = 256
+
+# ponytail: process-ici bellek; makine durunca/yeniden baslayinca bosalir, coklu makinede paylasilmaz.
+_cache: "OrderedDict[tuple, tuple[float, Dict[str, Any]]]" = OrderedDict()
+_cache_lock = threading.Lock()
+
+
+def _cache_key(req: SearchRequest) -> tuple:
+    lat = round(req.user_lat, 2) if req.user_lat is not None else None
+    lon = round(req.user_lon, 2) if req.user_lon is not None else None
+    return (
+        normalize_text(req.query), normalize_text(req.city), req.platform, req.sort_by,
+        lat, lon, req.max_stores, req.only_priced, req.migros_parallel, req.include_raw,
+    )
+
+
+def cache_get(req: SearchRequest) -> Optional[Dict[str, Any]]:
+    key = _cache_key(req)
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit is None:
+            return None
+        if time.monotonic() - hit[0] > CACHE_TTL_SECONDS:
+            del _cache[key]
+            return None
+        return hit[1]
+
+
+def cache_put(req: SearchRequest, payload: Dict[str, Any]) -> None:
+    if not payload.get("all"):
+        return
+    key = _cache_key(req)
+    with _cache_lock:
+        _cache[key] = (time.monotonic(), payload)
+        _cache.move_to_end(key)
+        while len(_cache) > CACHE_MAX_ENTRIES:
+            _cache.popitem(last=False)
 
 
 def build_payload(req: SearchRequest) -> Dict[str, Any]:
