@@ -235,3 +235,19 @@ create trigger trg_popular_prices_updated_at
 before update on public.popular_prices
 for each row
 execute function public.set_updated_at();
+
+-- RLS: mobil uygulama anon key ile sadece popular_prices okur.
+-- Backend service_role kullanir, RLS'den etkilenmez.
+alter table public.platforms       enable row level security;
+alter table public.restaurants     enable row level security;
+alter table public.products        enable row level security;
+alter table public.product_offers  enable row level security;
+alter table public.search_history  enable row level security;
+alter table public.popular_prices  enable row level security;
+
+drop policy if exists popular_prices_public_read on public.popular_prices;
+create policy popular_prices_public_read on public.popular_prices
+    for select to anon using (true);
+
+-- view sahibi yetkisiyle calisip RLS'i atlamasin
+alter view public.restaurant_product_prices set (security_invoker = true);
