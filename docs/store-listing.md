@@ -95,6 +95,8 @@ ses, dosyalar, takvim, kişiler, sağlık, mesajlar): **Hayır toplanmıyor**
 - Telefon ekran görüntüleri: `docs/store_assets/screenshot-*.png`
 
 ## Release
-`cd yemek_mobil_flutter && flutter build appbundle --release`
+`cd yemek_mobil_flutter && flutter build appbundle --release --dart-define-from-file=supabase.json`
+`supabase.json` gitignore'da: `{"SUPABASE_URL":"...","SUPABASE_ANON_KEY":"<publishable key>"}`.
+Asla service_role key koyma.
 Çıktı: `build/app/outputs/bundle/release/app-release.aab`
 Her yüklemede `pubspec.yaml` içindeki `version: x.y.z+N` -> N artırılmalı.
