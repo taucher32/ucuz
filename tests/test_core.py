@@ -211,9 +211,15 @@ class TestApiContract(unittest.TestCase):
 
     def test_options_platformlari_tek_kaynaktan_turetir(self):
         # Sabit liste geri gelirse yeni platform eklendiginde sessizce kaybolur.
+        from yemek_mobil.service import DISABLED_PLATFORMS
         platforms = self.client.get('/options').json()['platforms']
-        self.assertEqual(platforms, ['all'] + list(yemek2.PLATFORM_TIMEOUT_SECONDS))
-        self.assertIn('yemeksepeti', platforms)
+        self.assertEqual(
+            platforms,
+            ['all'] + [p for p in yemek2.PLATFORM_TIMEOUT_SECONDS if p not in DISABLED_PLATFORMS],
+        )
+        self.assertIn('tiklagelsin', platforms)
+        for p in DISABLED_PLATFORMS:
+            self.assertNotIn(p, platforms)
 
     def test_options_sort_by_yemek2_ile_uyumlu(self):
         rows = [{'product_name': 'x', 'store_title': 'y', 'price': 1, 'price_unit': 'major'}]

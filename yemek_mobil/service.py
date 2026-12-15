@@ -24,6 +24,11 @@ from .supabase_client import get_supabase_client, insert_search_history, upsert_
 from .models import SearchRequest
 
 CACHE_TTL_SECONDS = 15 * 60
+
+# Mobil API'de kapali platformlar; /options da buradan turetilir.
+# - getir: GetirYemek kapandi / Trendyol Go'ya devroldu (getir.com/yemek -> tgoyemek.com), gercek sonuc donmuyor.
+# - yemeksepeti: ponytail: gecici devre disi (bot korumasi); geri almak icin listeden cikar.
+DISABLED_PLATFORMS = ("getir", "yemeksepeti")
 CACHE_MAX_ENTRIES = 256
 
 # ponytail: process-ici bellek; makine durunca/yeniden baslayinca bosalir, coklu makinede paylasilmaz.
@@ -70,8 +75,8 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
     selected = req.platform
     need_migros = selected in ("all", "migros")
     need_trendyol = selected in ("all", "trendyol")
-    need_getir = False  # GetirYemek kapandi / Trendyol Go'ya devroldu (getir.com/yemek -> tgoyemek.com), gercek sonuc donmuyor
-    need_yemeksepeti = False  # ponytail: Yemeksepeti gecici devre disi (bot korumasi), geri almak icin: selected in ("all", "yemeksepeti")
+    need_getir = "getir" not in DISABLED_PLATFORMS and selected in ("all", "getir")
+    need_yemeksepeti = "yemeksepeti" not in DISABLED_PLATFORMS and selected in ("all", "yemeksepeti")
     need_tiklagelsin = selected in ("all", "tiklagelsin")
     run_migros = need_migros
     run_trendyol = need_trendyol

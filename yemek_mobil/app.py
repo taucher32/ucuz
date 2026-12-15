@@ -12,7 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from yemek2 import PLATFORM_TIMEOUT_SECONDS
 
 from .models import SearchRequest, SearchResponse
-from .service import build_payload, cache_get, cache_put
+from .service import DISABLED_PLATFORMS, build_payload, cache_get, cache_put
 
 # 1 paylasimli CPU / 1 GB RAM'de daha fazla paralel tarama backend'i kilitliyor.
 MAX_CONCURRENT_SEARCHES = 3
@@ -38,7 +38,7 @@ def health():
 @app.get("/options")
 def options():
     return {
-        "platforms": ["all"] + [p for p in PLATFORM_TIMEOUT_SECONDS if p not in ("yemeksepeti", "getir")],
+        "platforms": ["all"] + [p for p in PLATFORM_TIMEOUT_SECONDS if p not in DISABLED_PLATFORMS],
         "sort_by": ["price", "price_desc", "store", "name", "distance"],
     }
 
