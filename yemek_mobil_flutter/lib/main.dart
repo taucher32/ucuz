@@ -81,27 +81,33 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
-  Future<Position?> _resolvePosition() async {
+  /// Konumu ve basarisizsa nedenini dondurur; kullaniciya dogru mesaj gostermek icin.
+  Future<(Position?, String?)> _resolvePosition() async {
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      return (null, 'Konum servisi kapalı');
+    }
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
-      return null;
-    }
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      return null;
+      return (null, 'Konum izni verilmedi');
     }
     try {
-      return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.low,
-          timeLimit: Duration(seconds: 10),
+      return (
+        await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 15),
+          ),
         ),
-      ).timeout(const Duration(seconds: 12));
-    } on TimeoutException {
-      return null;
+        null,
+      );
+    } catch (_) {
+      // Taze konum gelmediyse (kapali alan vb.) cihazin son bilinen konumu yeterli.
+      final last = await Geolocator.getLastKnownPosition();
+      return (last, last == null ? 'Konum alınamadı (zaman aşımı)' : null);
     }
   }
 
@@ -129,14 +135,12 @@ class _SearchPageState extends State<SearchPage> {
     double? lon;
     var sortBy = 'price';
     if (_nearMe) {
-      final pos = await _resolvePosition();
+      final (pos, error) = await _resolvePosition();
       if (pos == null) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Konum alınamadı, izin verilmedi veya konum servisi kapalı. Fiyata göre sıralanıyor.',
-              ),
+            SnackBar(
+              content: Text('$error. Fiyata göre sıralanıyor.'),
             ),
           );
         }
