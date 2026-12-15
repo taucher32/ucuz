@@ -26,6 +26,15 @@ subprojects {
         project.layout.buildDirectory.value(sharedBuildDir.dir(project.name))
     }
 
+    // AGP 9 checkAarMetadata'yi eklenti modullerinde de calistiriyor; passkeys_doctor
+    // (compileSdk 35) bagimliliklarinin istedigi 36'nin altinda kaliyor.
+    // ponytail: eklentiler compileSdk >= 36'ya gecince bu blogu kaldir.
+    plugins.withId("com.android.library") {
+        extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {
+            finalizeDsl { if ((it.compileSdk ?: 0) < 36) it.compileSdk = 36 }
+        }
+    }
+
     project.evaluationDependsOn(":app")
 }
 
