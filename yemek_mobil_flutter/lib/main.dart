@@ -445,7 +445,7 @@ class _ResultCard extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          '${item.distanceKm!.toStringAsFixed(1).replaceAll('.', ',')} km uzakta',
+                          '${item.distanceApprox ? '~' : ''}${item.distanceKm!.toStringAsFixed(1).replaceAll('.', ',')} km uzakta',
                           style: const TextStyle(
                               color: Colors.blueGrey, fontWeight: FontWeight.w600),
                         ),

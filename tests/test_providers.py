@@ -915,5 +915,56 @@ class TestTiklagelsinPlatformListed(unittest.TestCase):
         self.assertIn('tiklagelsin', platforms)
 
 
+
+class TestMigrosMahalleKoordinat(unittest.TestCase):
+    def setUp(self):
+        import providers.geocode as geocode
+        self.geocode = geocode
+        p = mock.patch.object(geocode, '_cache', {
+            'büyükçekmece|güzelce|istanbul': [41.0, 28.5],
+            'kadıköy|yok|istanbul': None,
+        })
+        p.start()
+        self.addCleanup(p.stop)
+        q = mock.patch.object(geocode, '_enqueue')
+        self.enqueue = q.start()
+        self.addCleanup(q.stop)
+
+    def test_basliktan_ilce_ve_mahalle(self):
+        self.assertEqual(
+            self.geocode.parse_migros_location('Sandviç Kulubü, Büyükçekmece (Güzelce Mah.)'),
+            ('Büyükçekmece', 'Güzelce'),
+        )
+        self.assertEqual(
+            self.geocode.parse_migros_location('Bey, Ataşehir (Yeni Çamlıca Mah.)'),
+            ('Ataşehir', 'Yeni Çamlıca'),
+        )
+        self.assertIsNone(self.geocode.parse_migros_location('Mahallesiz Restoran'))
+
+    def test_onbellekteki_koordinat_eklenir_eksik_kuyruga_gider(self):
+        rows = [
+            {'store_title': 'A, Büyükçekmece (Güzelce Mah.)'},
+            {'store_title': 'B, Kadıköy (Yok Mah.)'},
+            {'store_title': 'C, Şişli (Merkez Mah.)'},
+        ]
+        self.geocode.attach_migros_coords(rows, 'Istanbul')
+        self.assertEqual((rows[0]['store_lat'], rows[0]['store_lon']), (41.0, 28.5))
+        self.assertTrue(rows[0]['distance_approx'])
+        self.assertNotIn('store_lat', rows[1])  # bulunamamis mahalle tekrar sorulmaz
+        self.assertNotIn('store_lat', rows[2])
+        self.enqueue.assert_called_once_with('şişli|merkez|istanbul', ('Şişli', 'Merkez', 'Istanbul'))
+
+    def test_yaklasik_koordinat_mesafe_siralamasina_girer(self):
+        from yemek2 import sort_results
+        rows = [
+            {'store_title': 'uzak', 'distance_km': 30.0},
+            {'store_title': 'migros', 'store_lat': 41.0, 'store_lon': 28.98},
+            {'store_title': 'bilinmiyor'},
+        ]
+        out = sort_results(rows, 'distance', 41.0082, 28.9784)
+        self.assertEqual([r['store_title'] for r in out], ['migros', 'uzak', 'bilinmiyor'])
+        self.assertLess(out[0]['distance_km'], 1.5)
+
+
 if __name__ == '__main__':
     unittest.main()

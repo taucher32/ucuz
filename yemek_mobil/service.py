@@ -18,6 +18,7 @@ from yemek2 import (
     normalize_text,
     sort_results,
 )
+from providers.geocode import attach_migros_coords, has_pending
 from utils import write_search_log
 from .supabase_client import get_supabase_client, insert_search_history, upsert_popular_prices
 from .models import SearchRequest
@@ -53,6 +54,9 @@ def cache_get(req: SearchRequest) -> Optional[Dict[str, Any]]:
 
 def cache_put(req: SearchRequest, payload: Dict[str, Any]) -> None:
     if not payload.get("all"):
+        return
+    if has_pending():
+        # Migros koordinatlari henuz gelmedi; mesafesiz sonucu 15 dk sabitleme.
         return
     key = _cache_key(req)
     with _cache_lock:
@@ -152,6 +156,9 @@ def build_payload(req: SearchRequest) -> Dict[str, Any]:
         if selected not in ("all", key):
             continue
         rows = _normalize_result_prices(platform_results.get(key, []))
+        if key == "migros" and req.user_lat is not None:
+            # Migros koordinat vermiyor; mahalle merkezinden yaklasik konum.
+            attach_migros_coords(rows, migros_city_name)
         if req.only_priced:
             rows = [x for x in rows if _has_visible_price(x)]
         grouped[key] = sort_results(rows, req.sort_by, req.user_lat, req.user_lon)
