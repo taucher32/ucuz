@@ -20,6 +20,8 @@ pluginManagement {
 plugins {
     id("dev.flutter.flutter-plugin-loader") version "1.0.0"
     id("com.android.application") version "9.3.1" apply false
+    // Uygulanmiyor; built-in Kotlin derleyici surumunu buradan aliyor (AGP varsayilani 2.2.10).
+    // Uygulanmiyor; built-in Kotlin derleyici surumunu buradan aliyor (AGP varsayilani 2.2.10).
     id("org.jetbrains.kotlin.android") version "2.3.20" apply false
 }
 

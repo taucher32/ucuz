@@ -10,7 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   http: ^1.2.2
-  supabase_flutter: ^2.6.0
+  supabase_flutter: ^2.18.5
   flutter_bloc: ^8.1.6
   equatable: ^2.0.5
   cached_network_image: ^3.3.1
